@@ -1,7 +1,1 @@
-[target.aarch64-linux-android]
-linker = "/home/hatch/workspace/android-toolchain/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
-ar = "/home/hatch/workspace/android-toolchain/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
-
-[target.armv7-linux-androideabi]
-linker = "/home/hatch/workspace/android-toolchain/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi26-clang"
-ar = "/home/hatch/workspace/android-toolchain/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+# build.sh selects the installed NDK and exports target-specific linkers.

@@ -149,27 +149,36 @@ export component AppWindow inherits Window {
     in property <float> progress: 0;
     in property <string> summary: "";
     in property <string> updated: "";
-    in property <string> update-status: "обновления: канал Google Drive";
+    in property <string> app-version;
+    in property <string> update-status;
+    in property <string> update-label;
+    in property <bool> update-enabled;
+    in property <string> history-error;
     in property <bool> updating: false;
     in-out property <int> tab: 0;
+    property <bool> compact: root.height < 550px;
     property <int> tick: 0;
     callback check-all();
     callback check-update();
 
     Timer {
         interval: 90ms;
-        running: true;
+        running: root.tick < 42 || root.checking || root.updating;
         triggered => { root.tick += 1; }
     }
 
     VerticalLayout {
-        padding: 16px;
-        padding-top: 40px;
-        spacing: 12px;
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        padding: root.compact ? 8px : 16px;
+        padding-top: root.compact ? 8px : 20px;
+        spacing: root.compact ? 5px : 12px;
 
         // ---- header with halftone dots ----
         Rectangle {
-            height: 126px;
+            height: root.compact ? 52px : 126px;
             background: #000000;
             border-width: 1px;
             border-color: #3a3a3a;
@@ -201,14 +210,14 @@ export component AppWindow inherits Window {
             }
 
             VerticalLayout {
-                padding: 16px;
-                spacing: 4px;
+                padding: root.compact ? 5px : 16px;
+                spacing: root.compact ? 1px : 4px;
                 HorizontalLayout {
                     spacing: 8px;
                     Text {
                         text: "ШТАБ";
                         color: #f5f5f5;
-                        font-size: 40px;
+                        font-size: root.compact ? 20px : 40px;
                         font-weight: 900;
                         letter-spacing: 4px;
                     }
@@ -221,14 +230,14 @@ export component AppWindow inherits Window {
                     }
                     Rectangle { horizontal-stretch: 1; }
                     Text {
-                        text: "v1.1.0\nRUST";
+                        text: "v" + root.app-version + "\nRUST";
                         color: #8f8f8f;
                         font-size: 10px;
                         font-family: "monospace";
                         horizontal-alignment: right;
                     }
                 }
-                Text {
+                if !root.compact: Text {
                     text: "все твои ИИ в одном месте";
                     color: #bdbdbd;
                     font-size: 14px;
@@ -245,7 +254,7 @@ export component AppWindow inherits Window {
 
         // ---- check button ----
         Rectangle {
-            height: 54px;
+            height: root.compact ? 42px : 54px;
             border-radius: 14px;
             background: root.checking ? #2a2a2a : #f5f5f5;
             clip: true;
@@ -324,7 +333,7 @@ export component AppWindow inherits Window {
                 padding-right: 14px;
                 spacing: 8px;
                 Text {
-                    text: root.updating ? "Обновляю…" : "Проверить обновление";
+                    text: root.updating ? "Подождите…" : root.update-label;
                     color: #f5f5f5;
                     font-size: 14px;
                     font-weight: 700;
@@ -341,7 +350,7 @@ export component AppWindow inherits Window {
                 }
             }
             TouchArea {
-                enabled: !root.updating;
+                enabled: root.update-enabled && !root.updating;
                 clicked => { root.check-update(); }
             }
         }
@@ -368,7 +377,8 @@ export component AppWindow inherits Window {
             vertical-stretch: 1;
             VerticalLayout {
                 spacing: 10px;
-                if root.history.length == 0: Text {
+                if root.history-error != "": Text { text: root.history-error; color: #efb9a2; font-size: 13px; wrap: word-wrap; }
+                if root.history.length == 0 && root.history-error == "": Text {
                     text: "Пока пусто. Нажми «Проверить всех» — результат ляжет сюда и сохранится на телефоне.";
                     color: #8f8f8f;
                     font-size: 13px;

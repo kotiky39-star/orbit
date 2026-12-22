@@ -1,0 +1,10 @@
+/target/
+/.checks/
+/.orbit-build.*/
+/build/
+*.apk
+*.idsig
+*.keystore
+*.jks
+/signing/
+/.shtab/
