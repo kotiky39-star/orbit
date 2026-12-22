@@ -1,4 +1,6 @@
 mod channel;
+#[cfg(test)]
+mod design_checks;
 mod history;
 #[cfg(any(test, target_os = "android"))]
 mod jni_bridge;
@@ -653,6 +655,9 @@ fn download_update(release: channel::Release) -> Result<Msg, String> {
 
 // ---------------------------------------------------------------- ui glue
 fn refresh_items(ui: &AppWindow, entries: &[Entry]) {
+    ui.set_host_count(entries.iter().filter(|e| e.host.is_some()).count() as i32);
+    ui.set_measured(entries.iter().filter(|e| e.ping_state != 0).count() as i32);
+    ui.set_reached(entries.iter().filter(|e| e.ping_state == 1).count() as i32);
     let items: Vec<AiItem> = entries
         .iter()
         .map(|e| AiItem {
@@ -675,12 +680,31 @@ fn refresh_items(ui: &AppWindow, entries: &[Entry]) {
     ui.set_summary(summary_line(entries).into());
 }
 
+/// Parse only our stored aggregate, never infer provider identities from a count.
+/// Old and new TSV records remain readable; unknown summaries remain verbatim.
+fn measurements(text: &str) -> Option<(i32, i32, &str)> {
+    let (_, tail) = text.rsplit_once(" · хосты отвечают ")?;
+    let (counts, timing) = tail.split_once(" · ")?;
+    let (hits, total) = counts.split_once('/')?;
+    let hits = hits.parse::<i32>().ok()?;
+    let total = total.parse::<i32>().ok()?;
+    if !(1..=24).contains(&total) || !(0..=total).contains(&hits) {
+        return None;
+    }
+    Some((hits, total, timing))
+}
 fn refresh_history(ui: &AppWindow, history: &[(String, String)]) {
     let items: Vec<HistoryItem> = history
         .iter()
-        .map(|(when, summary)| HistoryItem {
-            when: when.clone().into(),
-            summary: summary.clone().into(),
+        .map(|(when, summary)| {
+            let (hits, probes, timing) = measurements(summary).unwrap_or((0, 0, ""));
+            HistoryItem {
+                when: when.clone().into(),
+                summary: summary.clone().into(),
+                hits,
+                probes,
+                timing: timing.into(),
+            }
         })
         .collect();
     ui.set_history(ModelRc::new(Rc::new(VecModel::from(items))));
@@ -1163,6 +1187,10 @@ mod tests {
             .summary
             .contains("8/8"));
         assert_eq!(ui.get_progress(), 1.0);
+        assert_eq!(ui.get_measured(), 8);
+        assert_eq!(ui.get_reached(), 8);
+        let receipt = ui.get_history().row_data(0).unwrap();
+        assert_eq!((receipt.hits, receipt.probes), (8, 8));
         ui.set_tab(1);
         assert_eq!(ui.get_tab(), 1);
         ui.hide().unwrap();

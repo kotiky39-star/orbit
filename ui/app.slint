@@ -1,414 +1,199 @@
 import { ScrollView } from "std-widgets.slint";
 
 export struct AiItem {
-    name: string,
-    model: string,
-    status: string,
-    detail: string,
-    limit: string,
-    host: string,
-    ping: string,
-    state: int,      // 0 ok, 1 warn, 2 bad, 3 off, 4 checking
-    ping-state: int, // 0 unknown, 1 ok, 2 fail
-    icon: image,
+    name: string, model: string, status: string, detail: string, limit: string,
+    host: string, ping: string, state: int, ping-state: int, icon: image,
 }
+export struct HistoryItem { when: string, summary: string, hits: int, probes: int, timing: string }
 
-export struct HistoryItem {
-    when: string,
-    summary: string,
+component Hit inherits FocusScope {
+    in property <string> label;
+    callback activate();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled {root.activate();} }
+    key-pressed(ev) => {
+        if root.enabled && (ev.text == Key.Return || ev.text == " ") {root.activate();return accept;}
+        return reject;
+    }
+    if root.has-focus:Rectangle{background:transparent;border-width:1px;border-color:#99aa91;border-radius:3px;}
+    TouchArea {enabled:root.enabled;clicked=>{root.activate();}}
 }
-
-component AiCard inherits Rectangle {
-    in property <AiItem> item;
-    in property <int> index;
-    in property <int> tick;
-    property <float> appear: Math.min(1, Math.max(0, (tick - index * 3) * 0.14));
-    height: 138px;
-    background: transparent;
-    opacity: appear;
-
-    Rectangle {
-        x: (1 - appear) * 28px;
-        width: parent.width - (1 - appear) * 28px;
-        height: 100%;
-        background: item.state == 3 ? #0d0d0d : #141414;
-        border-width: 1px;
-        border-color: item.state == 0 ? #5a5a5a : #333333;
-        border-radius: 14px;
-
-        // halftone corner: rows of dots, denser at the edge
-        for row in 5: Rectangle {
-            width: 100%;
-            height: 100%;
-            background: transparent;
-            for col in 5: Rectangle {
-                x: parent.width - 14px - col * 9px;
-                y: 10px + row * 9px;
-                width: Math.max(1px, 4px - (row + col) * 0.55px);
-                height: self.width;
-                border-radius: self.width / 2;
-                background: #ffffff;
-                opacity: 0.28 - (row + col) * 0.03;
+component Cap inherits Text {
+    font-size:10px;font-weight:650;letter-spacing:1.1px;color:#a8ada5;vertical-alignment:center;
+}
+component Action inherits Rectangle {
+    in property <string> caption;
+    in property <string> label:root.caption;
+    in property <bool> active:true;
+    in property <bool> primary:false;
+    callback pressed();
+    forward-focus: control;
+    background:root.primary ? (root.active ? #dedfd6 : #383e37) : #252927;
+    border-radius:4px;
+    Text{text:root.caption;font-size:13px;font-weight:650;color:root.primary && root.active ? #172018 : #e6e8df; horizontal-alignment:center;vertical-alignment:center;overflow:elide;}
+    control:=Hit{enabled:root.active;label:root.label;activate=>{root.pressed();}}
+}
+component Hairline inherits Rectangle {height:1px;background:#303431;}
+component Row inherits Rectangle {
+    in property <AiItem> data;
+    in property <bool> open;
+    callback toggle();
+    private property <length> detail-height: self.width<335px?157px:132px;
+    height:58px+(root.open?root.detail-height:0px);
+    animate height {duration:105ms;easing:ease-out;}
+    background:root.open?#222624:#171a18;clip:true;
+    Rectangle{x:0;y:0;width:2px;height:parent.height;background:root.open?#a9b49c:transparent;}
+    HorizontalLayout{
+        x:9px;y:0;width:parent.width - 18px;height:58px;spacing:10px;alignment:stretch;
+        Rectangle{width:26px;background:transparent;
+            Image{x:1px;y:18px;width:23px;height:23px;source:root.data.icon;image-rendering:pixelated;}
+        }
+        VerticalLayout {vertical-stretch:1;alignment:center;spacing:2px;horizontal-stretch:1;
+            Text{text:root.data.name;color:#e8e9e2;font-weight:650;font-size:15px;overflow:elide;}
+            Text{text:root.data.model;color:#9da49c;font-size:11px;overflow:elide;}
+        }
+        Rectangle{width:root.width<340px?62px:91px;
+            HorizontalLayout{x:0;width:100%;height:100%;spacing:5px;alignment:end;
+                Rectangle{width:4px;background:transparent;Rectangle{y:(parent.height - 4px)/2;width:4px;height:4px;background:root.data.state==0?#bdc9ad:root.data.state==1?#cbbd91:root.data.state==2?#b49990:#767b77;}}
+                Text{text:root.data.state==0?"работает":root.data.state==1?"нюансы":root.data.state==2?"недоступен":"выключен";
+                    font-size:10px;color:#b9bfb7;overflow:elide;vertical-alignment:center;}
             }
         }
-
-        HorizontalLayout {
-            padding: 14px;
-            spacing: 12px;
-
-            Rectangle {
-                width: 46px;
-                height: 46px;
-                border-width: 1px;
-                border-color: #3a3a3a;
-                border-radius: 10px;
-                background: #000000;
-                Image {
-                    source: item.icon;
-                    width: 36px;
-                    height: 36px;
-                    x: 5px;
-                    y: 5px;
-                    image-rendering: pixelated;
-                }
-            }
-
-            VerticalLayout {
-                spacing: 3px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: item.name;
-                        color: item.state == 3 ? #9a9a9a : #f5f5f5;
-                        font-size: 17px;
-                        font-weight: 800;
-                        overflow: elide;
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    Rectangle {
-                        height: 22px;
-                        width: status-text.preferred-width + 18px;
-                        border-radius: 11px;
-                        border-width: 1px;
-                        border-color: item.state == 3 ? #444444 : #f5f5f5;
-                        background: item.state == 0 ? #f5f5f5
-                            : item.state == 1 ? #9a9a9a
-                            : item.state == 4 ? #d8d8d8
-                            : #000000;
-                        status-text := Text {
-                            text: (item.state == 0 ? "● " : item.state == 1 ? "◐ " : item.state == 2 ? "× " : item.state == 4 ? "◌ " : "○ ") + item.status;
-                            color: item.state == 2 ? #f5f5f5 : item.state == 3 ? #888888 : #000000;
-                            font-size: 11px;
-                            font-weight: 700;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-                Text {
-                    text: item.model;
-                    color: #bdbdbd;
-                    font-size: 12px;
-                    font-family: "monospace";
-                    overflow: elide;
-                }
-                Text {
-                    text: item.detail;
-                    color: #8f8f8f;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                    overflow: elide;
-                }
-                Text {
-                    text: item.limit;
-                    color: #6f6f6f;
-                    font-size: 11px;
-                    overflow: elide;
-                }
-                Text {
-                    text: item.ping;
-                    color: item.ping-state == 1 ? #f5f5f5 : #7a7a7a;
-                    font-size: 11px;
-                    font-family: "monospace";
-                    overflow: elide;
-                }
-            }
-        }
+        Text{width:12px;text:root.open?"−":"+";font-size:16px;color:#a3aaa1;horizontal-alignment:right;vertical-alignment:center;}
+    }
+    control:=Hit{x:0px;y:0px;width:100%;height:58px;label:(root.open?"Свернуть ":"Подробнее: ")+root.data.name+", "+root.data.status;activate=>{root.toggle();}}
+    forward-focus:control;
+    if root.open:VerticalLayout{
+        x:45px;y:54px;width:parent.width - 59px;height:root.detail-height - 1px;spacing:3px;
+        Text{text:root.data.status+" · "+root.data.detail;wrap:word-wrap;overflow:elide;font-size:12px;color:#d9ded5;vertical-alignment:top;vertical-stretch:1;}
+        Text{text:"Лимиты: "+root.data.limit;wrap:word-wrap;font-size:11px;color:#b3b9b1;overflow:elide;}
+        Hairline{}
+        Text{text:root.data.host==""?"TCP: публичный хост не указан":root.data.ping;wrap:word-wrap;font-size:11px;color:root.data.ping-state==1?#c3d6af:#abb3a8;overflow:elide;}
+        Rectangle{height:5px;}
+    }
+    Rectangle{x:8px;y:parent.height - 1px;width:parent.width - 16px;height:1px;background:#2c302d;}
+}
+component TabButton inherits Rectangle {
+    in property <string> label;in property <bool> selected;
+    callback choose();
+    forward-focus:tab-hit;background:transparent;
+    Text{text:root.label;font-size:14px;font-weight:root.selected?700:450;color:root.selected?#f0efe7:#a0a69e;vertical-alignment:center;}
+    Rectangle{x:0;y:parent.height - 2px;height:2px;width:root.selected?26px:0px;background:#d3d9c6;animate width {duration:105ms;easing:ease-out;}}
+    tab-hit:=Hit{label:root.label+(root.selected?", выбрано":"");activate=>{root.choose();}}
+}
+component Receipt inherits Rectangle{
+    in property <HistoryItem> record;
+    in property <bool> last;
+    height:root.record.probes>0?81px:94px;background:transparent;
+    Rectangle{x:5px;y:0px;width:1px;height:root.last?17px:parent.height;background:#4b5449;}
+    Rectangle{x:2px;y:14px;width:7px;height:7px;background:#b9c9ae;}
+    VerticalLayout{x:22px;y:5px;width:parent.width - 26px;height:parent.height - 8px;spacing:3px;
+        Text{text:root.record.when;font-size:14px;color:#e5e8df;font-weight:600;}
+        if root.record.probes>0: HorizontalLayout{height:10px;spacing:3px;alignment:start;
+            for k in min(root.record.probes,24):Rectangle{width:6px;height:6px;background:k<root.record.hits?#b8c5a9:#4c534c;}}
+        Text{text:root.record.probes>0?(root.record.hits+" из "+root.record.probes+" хостов · "+root.record.timing):root.record.summary;wrap:word-wrap;color:#abb3a8;font-size:12px;overflow:elide;}
+        Hairline{}
     }
 }
-
 export component AppWindow inherits Window {
-    title: "Штаб";
-    background: #050505;
-    preferred-width: 400px;
-    preferred-height: 800px;
-
+    title:"Orbit · Штаб";background:#111412;preferred-width:400px;preferred-height:800px;
     in property <[AiItem]> items;
     in property <[HistoryItem]> history;
-    in property <bool> checking: false;
-    in property <float> progress: 0;
-    in property <string> summary: "";
-    in property <string> updated: "";
+    in property <bool> checking;
+    in property <float> progress;
+    in property <string> summary;
+    in property <string> updated;
     in property <string> app-version;
     in property <string> update-status;
     in property <string> update-label;
     in property <bool> update-enabled;
     in property <string> history-error;
-    in property <bool> updating: false;
-    in-out property <int> tab: 0;
-    property <bool> compact: root.height < 550px;
-    property <int> tick: 0;
-    callback check-all();
-    callback check-update();
-
-    Timer {
-        interval: 90ms;
-        running: root.tick < 42 || root.checking || root.updating;
-        triggered => { root.tick += 1; }
-    }
-
-    VerticalLayout {
-        x: 0px;
-        y: 0px;
-        width: root.width;
-        height: root.height;
-        padding: root.compact ? 8px : 16px;
-        padding-top: root.compact ? 8px : 20px;
-        spacing: root.compact ? 5px : 12px;
-
-        // ---- header with halftone dots ----
-        Rectangle {
-            height: root.compact ? 52px : 126px;
-            background: #000000;
-            border-width: 1px;
-            border-color: #3a3a3a;
-            border-radius: 18px;
-            clip: true;
-
-            for row in 8: Rectangle {
-                width: 100%;
-                height: 100%;
-                background: transparent;
-                for col in 30: Rectangle {
-                    x: 8px + col * 13px;
-                    y: 8px + row * 15px;
-                    width: Math.max(1px, 1px + Math.mod(col * 7 + row * 13, 5) * 0.9px - row * 0.35px);
-                    height: self.width;
-                    border-radius: self.width / 2;
-                    background: #ffffff;
-                    opacity: 0.10 + Math.mod(col * 3 + row * 5, 4) * 0.05;
+    in property <bool> updating;
+    in property <int> host-count;
+    in property <int> measured;
+    in property <int> reached;
+    in-out property <bool> show-info:false;
+    in-out property <int> opened-index:-1;
+    in-out property <int> tab:0;
+    private property <bool> compact:root.height<520px;
+    callback check-all();callback check-update();
+    callback toggle-row(int);toggle-row(i)=>{root.opened-index=root.opened-index==i?-1:i;}
+    VerticalLayout{x:0;y:0;width:root.width;height:root.height;padding-left:root.width<350px?12px:20px;padding-right:root.width<350px?12px:20px;padding-top:root.compact?3px:10px;padding-bottom:7px;spacing:0px;
+        HorizontalLayout{height:root.compact?40px:49px;spacing:9px;
+            Rectangle{width:27px;Image{x:1px;y:(parent.height - 25px)/2;width:25px;height:25px;source:@image-url("art/orbit-glyph.svg");image-rendering:pixelated;}}
+            Text{text:"Orbit";font-weight:720;font-size:21px;color:#edeee5;vertical-alignment:center;}
+            Rectangle{width:1px;background:transparent;Rectangle{width:1px;height:13px;y:(parent.height - 13px)/2;background:#545c53;}}
+            Cap{text:"ШТАБ";color:#afb6ab;horizontal-stretch:1;}
+            Rectangle{width:44px;background:transparent;
+                Text{text:root.show-info?"×":"•••";font-size:root.show-info?22px:14px;color:#c5ccbf;horizontal-alignment:center;vertical-alignment:center;letter-spacing:1.2px;}
+                Hit{label:root.show-info?"Закрыть сведения":"Сведения и обновление";activate=>{root.show-info=!root.show-info;}}
+            }
+        }
+        Hairline{}
+        if !root.show-info:Rectangle{
+            height:root.compact?82px:144px;background:transparent;
+            if !root.compact:Image{x:parent.width - self.width + 2px;y:7px;width:139px;height:62px;source:@image-url("art/orbit-atlas.svg");image-rendering:pixelated;}
+            VerticalLayout{x:0;y:root.compact?4px:12px;width:100%;height:parent.height - (root.compact?6px:16px);spacing:root.compact?1px:3px;
+                if !root.compact:Cap{text:"СЕТЕВОЙ ОБЗОР";height:17px;}
+                HorizontalLayout{height:root.compact?28px:44px;spacing:7px;alignment:start;
+                    Text{text:(root.host-count<10?"0":"")+root.host-count;font-size:root.compact?25px:39px;font-weight:650;letter-spacing:-1.6px;color:#eeeee7;vertical-alignment:center;}
+                    Text{text:"/ "+root.items.length;font-size:root.compact?16px:22px;color:#99a294;vertical-alignment:center;}
+                }
+                if !root.compact:Text{text:"сервисов с TCP-проверкой";font-size:12px;color:#b3bab0;height:18px;}
+                HorizontalLayout{height:43px;spacing:10px;
+                    VerticalLayout{horizontal-stretch:1;alignment:center;spacing:4px;
+                        if root.compact:Text{text:"Хосты TCP";font-size:10px;color:#adb6a8;}
+                        if !root.compact:HorizontalLayout{height:5px;spacing:3px;alignment:start;
+                            for item in root.items:Rectangle{width:7px;height:4px;background:item.host==""?#333933:item.ping-state==1?#b9cba7:item.ping-state==2?#ad938a:#727c6f;}}
+                        Text{text:root.checking?("Проверено "+root.measured+" из "+root.host-count):root.measured>0&&root.measured<root.host-count?("Проверено "+root.measured+" из "+root.host-count+" · ответили "+root.reached):root.measured>0?("Ответили "+root.reached+" из "+root.measured):"С этого устройства: не проверено";font-size:10px;color:#aab1a5;overflow:elide;}
+                    }
+                    Action{width:root.width<350px?115px:132px;primary:true;caption:root.checking?"Идёт проверка…":"Проверить";label:"Проверить доступность хостов";active:!root.checking;pressed=>{root.check-all();}}
                 }
             }
-
-            // scanning line
-            Rectangle {
-                x: Math.mod(root.tick * 6, 460) * 1px - 30px;
-                width: 2px;
-                height: 100%;
-                background: #ffffff;
-                opacity: root.checking ? 0.85 : 0.18;
+        }
+        if !root.show-info: HorizontalLayout{height:root.compact?39px:46px;spacing:22px;
+            TabButton{width:78px;label:"Сервисы";selected:root.tab==0;choose=>{root.tab=0;}}
+            TabButton{width:78px;label:"История";selected:root.tab==1;choose=>{root.tab=1;}}
+            Rectangle{horizontal-stretch:1;}
+            Cap{text:root.tab==0?"СНИМОК":"НА УСТРОЙСТВЕ";font-size:9px;vertical-alignment:center;horizontal-alignment:right;}
+        }
+        if !root.show-info:Hairline{}
+        if !root.show-info && root.tab==0:ScrollView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+            VerticalLayout{spacing:0px;
+                for card[i] in root.items:Row{data:card;open:root.opened-index==i;toggle=>{root.toggle-row(i);}}
+                Text{text:root.updated;wrap:word-wrap;color:#a9b0a5;font-size:11px;}
             }
-
-            VerticalLayout {
-                padding: root.compact ? 5px : 16px;
-                spacing: root.compact ? 1px : 4px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: "ШТАБ";
-                        color: #f5f5f5;
-                        font-size: root.compact ? 20px : 40px;
-                        font-weight: 900;
-                        letter-spacing: 4px;
-                    }
-                    Rectangle {
-                        width: 14px;
-                        height: 26px;
-                        y: 10px;
-                        background: #f5f5f5;
-                        opacity: Math.mod(root.tick, 12) < 7 ? 1 : 0.12;
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    Text {
-                        text: "v" + root.app-version + "\nRUST";
-                        color: #8f8f8f;
-                        font-size: 10px;
-                        font-family: "monospace";
-                        horizontal-alignment: right;
+        }
+        if !root.show-info && root.tab==1:ScrollView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+            VerticalLayout{spacing:7px;
+                Rectangle{height:4px;}
+                if root.history-error!="":Text{text:root.history-error;color:#ddc1b6;wrap:word-wrap;font-size:12px;}
+                if root.history.length==0 && root.history-error=="":Rectangle{
+                    height:138px;background:#191d19;
+                    VerticalLayout{x:17px;y:12px;width:parent.width - 35px;height:parent.height - 28px;spacing:6px;alignment:center;
+                        Cap{text:"ЖУРНАЛ   /   00";}
+                        Text{text:"Проверок пока нет";color:#e1e6db;font-size:20px;font-weight:650;}
+                        Text{text:"Нажмите «Проверить». Здесь сохранятся время и число ответивших хостов, даже после перезапуска.";color:#afb8aa;font-size:12px;wrap:word-wrap;}
                     }
                 }
-                if !root.compact: Text {
-                    text: "все твои ИИ в одном месте";
-                    color: #bdbdbd;
-                    font-size: 14px;
-                }
-                Text {
-                    text: root.summary;
-                    color: #f5f5f5;
-                    font-size: 12px;
-                    font-family: "monospace";
-                    overflow: elide;
-                }
+                if root.history.length>0:Text{text:"Светлый квадрат — один ответивший хост. Сохраняются итоги, не имена хостов.";wrap:word-wrap;font-size:11px;color:#aab2a7;}
+                for h[i] in root.history: Receipt{record:h;last:i+1==root.history.length;}
             }
         }
-
-        // ---- check button ----
-        Rectangle {
-            height: root.compact ? 42px : 54px;
-            border-radius: 14px;
-            background: root.checking ? #2a2a2a : #f5f5f5;
-            clip: true;
-            Rectangle {
-                x: 0;
-                y: parent.height - 4px;
-                width: parent.width * root.progress;
-                height: 4px;
-                background: #ffffff;
-                opacity: root.checking ? 1 : 0;
-            }
-            Text {
-                text: root.checking
-                    ? "Проверяю" + (Math.mod(root.tick, 12) < 4 ? "." : Math.mod(root.tick, 12) < 8 ? ".." : "...")
-                    : "Проверить всех";
-                color: root.checking ? #f5f5f5 : #000000;
-                font-size: 17px;
-                font-weight: 800;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            TouchArea {
-                enabled: !root.checking;
-                clicked => { root.check-all(); }
-            }
-        }
-
-        // ---- tabs ----
-        HorizontalLayout {
-            spacing: 8px;
-            Rectangle {
-                height: 38px;
-                horizontal-stretch: 1;
-                border-radius: 10px;
-                border-width: 1px;
-                border-color: root.tab == 0 ? #f5f5f5 : #333333;
-                background: root.tab == 0 ? #f5f5f5 : #0d0d0d;
-                Text {
-                    text: "ИИ";
-                    color: root.tab == 0 ? #000000 : #9a9a9a;
-                    font-size: 14px;
-                    font-weight: 800;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea { clicked => { root.tab = 0; } }
-            }
-            Rectangle {
-                height: 38px;
-                horizontal-stretch: 1;
-                border-radius: 10px;
-                border-width: 1px;
-                border-color: root.tab == 1 ? #f5f5f5 : #333333;
-                background: root.tab == 1 ? #f5f5f5 : #0d0d0d;
-                Text {
-                    text: "История";
-                    color: root.tab == 1 ? #000000 : #9a9a9a;
-                    font-size: 14px;
-                    font-weight: 800;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea { clicked => { root.tab = 1; } }
-            }
-        }
-
-        // ---- update button ----
-        Rectangle {
-            height: 46px;
-            border-radius: 12px;
-            border-width: 1px;
-            border-color: #3a3a3a;
-            background: #0d0d0d;
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 14px;
-                spacing: 8px;
-                Text {
-                    text: root.updating ? "Подождите…" : root.update-label;
-                    color: #f5f5f5;
-                    font-size: 14px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-                Rectangle { horizontal-stretch: 1; }
-                Text {
-                    text: root.update-status;
-                    color: #8f8f8f;
-                    font-size: 11px;
-                    font-family: "monospace";
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
-            TouchArea {
-                enabled: root.update-enabled && !root.updating;
-                clicked => { root.check-update(); }
-            }
-        }
-
-        if root.tab == 0: ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                spacing: 10px;
-                for item[index] in root.items: AiCard {
-                    item: item;
-                    index: index;
-                    tick: root.tick;
-                }
-                Text {
-                    text: root.updated;
-                    color: #6f6f6f;
-                    font-size: 11px;
-                    wrap: word-wrap;
-                }
-            }
-        }
-
-        if root.tab == 1: ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                spacing: 10px;
-                if root.history-error != "": Text { text: root.history-error; color: #efb9a2; font-size: 13px; wrap: word-wrap; }
-                if root.history.length == 0 && root.history-error == "": Text {
-                    text: "Пока пусто. Нажми «Проверить всех» — результат ляжет сюда и сохранится на телефоне.";
-                    color: #8f8f8f;
-                    font-size: 13px;
-                    wrap: word-wrap;
-                }
-                for entry in root.history: Rectangle {
-                    height: 64px;
-                    background: #111111;
-                    border-width: 1px;
-                    border-color: #2c2c2c;
-                    border-radius: 12px;
-                    VerticalLayout {
-                        padding: 12px;
-                        spacing: 3px;
-                        Text {
-                            text: entry.when;
-                            color: #f5f5f5;
-                            font-size: 13px;
-                            font-weight: 700;
-                            font-family: "monospace";
-                        }
-                        Text {
-                            text: entry.summary;
-                            color: #9a9a9a;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                            overflow: elide;
-                        }
-                    }
-                }
+        if root.show-info:ScrollView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+            VerticalLayout{spacing:13px;
+                Rectangle{height:7px;}
+                Cap{text:"О ПРИЛОЖЕНИИ   /   "+root.app-version;}
+                Text{text:"Что показывает Orbit";font-size:24px;color:#ebeee4;font-weight:680;wrap:word-wrap;}
+                Text{text:root.updated;wrap:word-wrap;font-size:13px;color:#c2c9bd;}
+                Text{text:root.summary;wrap:word-wrap;font-size:12px;color:#aeb8a9;}
+                Hairline{}
+                Cap{text:"ОБНОВЛЕНИЯ";}
+                Text{text:root.update-status;wrap:word-wrap;font-size:13px;color:#c2c9bd;}
+                Action{height:44px;active:root.update-enabled&&!root.updating;caption:root.updating?"Подождите…":root.update-label;pressed=>{root.check-update();}}
+                Action{height:44px;caption:"Назад";pressed=>{root.show-info=false;}}
             }
         }
     }
