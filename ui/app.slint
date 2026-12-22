@@ -1,0 +1,405 @@
+import { ScrollView } from "std-widgets.slint";
+
+export struct AiItem {
+    name: string,
+    model: string,
+    status: string,
+    detail: string,
+    limit: string,
+    host: string,
+    ping: string,
+    state: int,      // 0 ok, 1 warn, 2 bad, 3 off, 4 checking
+    ping-state: int, // 0 unknown, 1 ok, 2 fail
+    icon: image,
+}
+
+export struct HistoryItem {
+    when: string,
+    summary: string,
+}
+
+component AiCard inherits Rectangle {
+    in property <AiItem> item;
+    in property <int> index;
+    in property <int> tick;
+    property <float> appear: Math.min(1, Math.max(0, (tick - index * 3) * 0.14));
+    height: 138px;
+    background: transparent;
+    opacity: appear;
+
+    Rectangle {
+        x: (1 - appear) * 28px;
+        width: parent.width - (1 - appear) * 28px;
+        height: 100%;
+        background: item.state == 3 ? #0d0d0d : #141414;
+        border-width: 1px;
+        border-color: item.state == 0 ? #5a5a5a : #333333;
+        border-radius: 14px;
+
+        // halftone corner: rows of dots, denser at the edge
+        for row in 5: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            for col in 5: Rectangle {
+                x: parent.width - 14px - col * 9px;
+                y: 10px + row * 9px;
+                width: Math.max(1px, 4px - (row + col) * 0.55px);
+                height: self.width;
+                border-radius: self.width / 2;
+                background: #ffffff;
+                opacity: 0.28 - (row + col) * 0.03;
+            }
+        }
+
+        HorizontalLayout {
+            padding: 14px;
+            spacing: 12px;
+
+            Rectangle {
+                width: 46px;
+                height: 46px;
+                border-width: 1px;
+                border-color: #3a3a3a;
+                border-radius: 10px;
+                background: #000000;
+                Image {
+                    source: item.icon;
+                    width: 36px;
+                    height: 36px;
+                    x: 5px;
+                    y: 5px;
+                    image-rendering: pixelated;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 3px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: item.name;
+                        color: item.state == 3 ? #9a9a9a : #f5f5f5;
+                        font-size: 17px;
+                        font-weight: 800;
+                        overflow: elide;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        height: 22px;
+                        width: status-text.preferred-width + 18px;
+                        border-radius: 11px;
+                        border-width: 1px;
+                        border-color: item.state == 3 ? #444444 : #f5f5f5;
+                        background: item.state == 0 ? #f5f5f5
+                            : item.state == 1 ? #9a9a9a
+                            : item.state == 4 ? #d8d8d8
+                            : #000000;
+                        status-text := Text {
+                            text: (item.state == 0 ? "● " : item.state == 1 ? "◐ " : item.state == 2 ? "× " : item.state == 4 ? "◌ " : "○ ") + item.status;
+                            color: item.state == 2 ? #f5f5f5 : item.state == 3 ? #888888 : #000000;
+                            font-size: 11px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Text {
+                    text: item.model;
+                    color: #bdbdbd;
+                    font-size: 12px;
+                    font-family: "monospace";
+                    overflow: elide;
+                }
+                Text {
+                    text: item.detail;
+                    color: #8f8f8f;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+                Text {
+                    text: item.limit;
+                    color: #6f6f6f;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+                Text {
+                    text: item.ping;
+                    color: item.ping-state == 1 ? #f5f5f5 : #7a7a7a;
+                    font-size: 11px;
+                    font-family: "monospace";
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Штаб";
+    background: #050505;
+    preferred-width: 400px;
+    preferred-height: 800px;
+
+    in property <[AiItem]> items;
+    in property <[HistoryItem]> history;
+    in property <bool> checking: false;
+    in property <float> progress: 0;
+    in property <string> summary: "";
+    in property <string> updated: "";
+    in property <string> update-status: "обновления: канал Google Drive";
+    in property <bool> updating: false;
+    in-out property <int> tab: 0;
+    property <int> tick: 0;
+    callback check-all();
+    callback check-update();
+
+    Timer {
+        interval: 90ms;
+        running: true;
+        triggered => { root.tick += 1; }
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 40px;
+        spacing: 12px;
+
+        // ---- header with halftone dots ----
+        Rectangle {
+            height: 126px;
+            background: #000000;
+            border-width: 1px;
+            border-color: #3a3a3a;
+            border-radius: 18px;
+            clip: true;
+
+            for row in 8: Rectangle {
+                width: 100%;
+                height: 100%;
+                background: transparent;
+                for col in 30: Rectangle {
+                    x: 8px + col * 13px;
+                    y: 8px + row * 15px;
+                    width: Math.max(1px, 1px + Math.mod(col * 7 + row * 13, 5) * 0.9px - row * 0.35px);
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: #ffffff;
+                    opacity: 0.10 + Math.mod(col * 3 + row * 5, 4) * 0.05;
+                }
+            }
+
+            // scanning line
+            Rectangle {
+                x: Math.mod(root.tick * 6, 460) * 1px - 30px;
+                width: 2px;
+                height: 100%;
+                background: #ffffff;
+                opacity: root.checking ? 0.85 : 0.18;
+            }
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: "ШТАБ";
+                        color: #f5f5f5;
+                        font-size: 40px;
+                        font-weight: 900;
+                        letter-spacing: 4px;
+                    }
+                    Rectangle {
+                        width: 14px;
+                        height: 26px;
+                        y: 10px;
+                        background: #f5f5f5;
+                        opacity: Math.mod(root.tick, 12) < 7 ? 1 : 0.12;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: "v1.1.0\nRUST";
+                        color: #8f8f8f;
+                        font-size: 10px;
+                        font-family: "monospace";
+                        horizontal-alignment: right;
+                    }
+                }
+                Text {
+                    text: "все твои ИИ в одном месте";
+                    color: #bdbdbd;
+                    font-size: 14px;
+                }
+                Text {
+                    text: root.summary;
+                    color: #f5f5f5;
+                    font-size: 12px;
+                    font-family: "monospace";
+                    overflow: elide;
+                }
+            }
+        }
+
+        // ---- check button ----
+        Rectangle {
+            height: 54px;
+            border-radius: 14px;
+            background: root.checking ? #2a2a2a : #f5f5f5;
+            clip: true;
+            Rectangle {
+                x: 0;
+                y: parent.height - 4px;
+                width: parent.width * root.progress;
+                height: 4px;
+                background: #ffffff;
+                opacity: root.checking ? 1 : 0;
+            }
+            Text {
+                text: root.checking
+                    ? "Проверяю" + (Math.mod(root.tick, 12) < 4 ? "." : Math.mod(root.tick, 12) < 8 ? ".." : "...")
+                    : "Проверить всех";
+                color: root.checking ? #f5f5f5 : #000000;
+                font-size: 17px;
+                font-weight: 800;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                enabled: !root.checking;
+                clicked => { root.check-all(); }
+            }
+        }
+
+        // ---- tabs ----
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                height: 38px;
+                horizontal-stretch: 1;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: root.tab == 0 ? #f5f5f5 : #333333;
+                background: root.tab == 0 ? #f5f5f5 : #0d0d0d;
+                Text {
+                    text: "ИИ";
+                    color: root.tab == 0 ? #000000 : #9a9a9a;
+                    font-size: 14px;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea { clicked => { root.tab = 0; } }
+            }
+            Rectangle {
+                height: 38px;
+                horizontal-stretch: 1;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: root.tab == 1 ? #f5f5f5 : #333333;
+                background: root.tab == 1 ? #f5f5f5 : #0d0d0d;
+                Text {
+                    text: "История";
+                    color: root.tab == 1 ? #000000 : #9a9a9a;
+                    font-size: 14px;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea { clicked => { root.tab = 1; } }
+            }
+        }
+
+        // ---- update button ----
+        Rectangle {
+            height: 46px;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: #3a3a3a;
+            background: #0d0d0d;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 8px;
+                Text {
+                    text: root.updating ? "Обновляю…" : "Проверить обновление";
+                    color: #f5f5f5;
+                    font-size: 14px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: root.update-status;
+                    color: #8f8f8f;
+                    font-size: 11px;
+                    font-family: "monospace";
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            TouchArea {
+                enabled: !root.updating;
+                clicked => { root.check-update(); }
+            }
+        }
+
+        if root.tab == 0: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 10px;
+                for item[index] in root.items: AiCard {
+                    item: item;
+                    index: index;
+                    tick: root.tick;
+                }
+                Text {
+                    text: root.updated;
+                    color: #6f6f6f;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.tab == 1: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 10px;
+                if root.history.length == 0: Text {
+                    text: "Пока пусто. Нажми «Проверить всех» — результат ляжет сюда и сохранится на телефоне.";
+                    color: #8f8f8f;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                for entry in root.history: Rectangle {
+                    height: 64px;
+                    background: #111111;
+                    border-width: 1px;
+                    border-color: #2c2c2c;
+                    border-radius: 12px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 3px;
+                        Text {
+                            text: entry.when;
+                            color: #f5f5f5;
+                            font-size: 13px;
+                            font-weight: 700;
+                            font-family: "monospace";
+                        }
+                        Text {
+                            text: entry.summary;
+                            color: #9a9a9a;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

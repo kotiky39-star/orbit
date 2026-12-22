@@ -1,0 +1,3 @@
+fn main() {
+    shtab::run();
+}
