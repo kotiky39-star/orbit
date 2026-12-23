@@ -1255,18 +1255,35 @@ fn recommendation(entries: &[Entry]) -> String {
     "По снимку рекомендуемые сервисы недоступны или нет оценки. Можно проверить хосты.".into()
 }
 
+// A worker can exit without a receipt. Preserve actual replies, but never leave
+// pending labels or synthesize a failed probe for a host we did not measure.
+fn mark_interrupted(ui: &AppWindow, entries: &mut [Entry], history: &[(String,String)], settings: &Settings) {
+    ui.set_checking(false);
+    ui.set_interrupted(true);
+    let single = usize::try_from(ui.get_single_index()).ok();
+    for (i,e) in entries.iter_mut().enumerate() {
+        if e.host.is_some() && e.ping_state == 0 && single.is_none_or(|selected| selected == i) {
+            e.ping = "TCP: замер не завершён".into();
+            e.ping_ms = None;
+        }
+    }
+    refresh_items(ui, entries, history, settings);
+    ui.set_updated("Проверка прервана. Неполный результат в историю не записан.".into());
+}
 fn refresh_items(ui: &AppWindow, entries: &[Entry], history: &[(String, String)], settings: &Settings) {
     ui.set_diag(diag_line(settings.monitor).into());
     ui.set_limits(limits_line().into());
     let selected = usize::try_from(ui.get_single_index()).ok().and_then(|i| entries.get(i));
-    let recommendation_text = match selected {
+    let recommendation_text = if ui.get_interrupted() {
+        "Проверка прервана. Без замера нельзя сделать вывод о хосте.".into()
+    } else { match selected {
         Some(e) => match e.ping_state {
             1 => format!("{}: хост ответил. Это не проверка работы модели.", e.name),
             2 => format!("{}: хост не ответил с этого устройства. Причина не установлена.", e.name),
             _ => format!("Проверяется только {}.", e.name),
         },
         None => recommendation(entries),
-    };
+    }};
     ui.set_recommendation(recommendation_text.into());
     ui.set_service_count(entries.len() as i32);
     ui.set_host_count(entries.iter().filter(|e| e.host.is_some()).count() as i32);
@@ -1652,11 +1669,8 @@ fn make_ui_with_checks(check: CheckFn, check_one: CheckFn, dir: io::Result<PathB
                 refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
             }
             if interrupted || (finished && done.get() != total.get()) {
-                ui.set_checking(false);
                 *rx.borrow_mut() = None;
-                ui.set_updated(
-                    "Проверка прервана. Неполный результат в историю не записан.".into(),
-                );
+                mark_interrupted(&ui, &mut entries.borrow_mut(), &history.borrow(), &settings.borrow());
                 return;
             }
             if finished {
@@ -1774,6 +1788,7 @@ fn make_ui_with_checks(check: CheckFn, check_one: CheckFn, dir: io::Result<PathB
                 hosts
             };
             check_network.set(platform_network_kind());
+            ui.set_interrupted(false);
             ui.set_single_index(-1);
             refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
             ui.set_checking(true);
@@ -1790,8 +1805,7 @@ fn make_ui_with_checks(check: CheckFn, check_one: CheckFn, dir: io::Result<PathB
                 .is_err()
             {
                 *rx.borrow_mut() = None;
-                ui.set_checking(false);
-                ui.set_updated("Не удалось запустить проверку".into());
+                mark_interrupted(&ui, &mut entries.borrow_mut(), &history.borrow(), &settings.borrow());
             }
         });
     }
@@ -1921,6 +1935,7 @@ fn make_ui_with_checks(check: CheckFn, check_one: CheckFn, dir: io::Result<PathB
                     None => return,
                 }
             };
+            ui.set_interrupted(false);
             ui.set_single_index(idx);
             refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
             ui.set_checking(true);
@@ -1936,7 +1951,7 @@ fn make_ui_with_checks(check: CheckFn, check_one: CheckFn, dir: io::Result<PathB
                 .is_err()
             {
                 *rx.borrow_mut() = None;
-                ui.set_checking(false);
+                mark_interrupted(&ui, &mut entries.borrow_mut(), &history.borrow(), &settings.borrow());
             }
         });
     }

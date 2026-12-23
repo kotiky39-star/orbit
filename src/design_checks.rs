@@ -243,3 +243,109 @@ fn reported_measurements_only() {
     }
     assert!(measurements("старая произвольная запись").is_none());
 }
+
+// No host probe or network is invoked: the test deliberately starts with an empty local catalogue state.
+fn audit_window() -> (Rc<MinimalSoftwareWindow>, AppWindow, Rc<Timer>) {
+    fn no_results(_: Hosts, _: Sender<Msg>) {}
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    platform::set_platform(Box::new(Headless(window.clone(), Rc::new(Cell::new(0))))).unwrap();
+    let (ui, poll) = make_ui_with_checks(no_results, no_results, Err(io::Error::other("host fixture")));
+    ui.set_history_error("".into());
+    ui.show().unwrap();
+    (window, ui, poll)
+}
+
+// The unknown-status dot uses a circle, not an ellipse at a new aspect ratio.
+// Measure the actual monochrome raster in the first service row.
+fn assert_round_status(pixels: &[slint::Rgb8Pixel], width: u32, cy: usize) {
+    let mut bounds = (usize::MAX, usize::MAX, 0, 0);
+    for y in cy-8..=cy+8 {
+        for x in 32..48 {
+            let px = pixels[y * width as usize + x];
+            if px.r == px.g && px.g == px.b && (70..=130).contains(&px.r) {
+                bounds = (bounds.0.min(x), bounds.1.min(y), bounds.2.max(x), bounds.3.max(y));
+            }
+        }
+    }
+    assert!(bounds.0 != usize::MAX, "status icon missing");
+    assert_eq!((bounds.2-bounds.0+1, bounds.3-bounds.1+1), (8,8), "status shape changed");
+}
+#[test]
+fn audit_menu_has_48px_target_at_phone_widths() {
+    let (w, u, _poll) = audit_window();
+    for (width, height) in [(320,640), (393,851), (430,932)] {
+        let pixels = draw(&w, &u, &format!("audit-{width}-services"), width, height);
+        assert_round_status(&pixels, width, 469);
+        let x = width as f32 - 48.;
+        // The entire 48px menu square, not merely the tiny ellipsis, is active.
+        tap(&w, x, 34.);
+        assert!(u.get_show_info(), "{width}: top edge of menu is not active");
+        tap(&w, x, 78.);
+        assert!(!u.get_show_info(), "{width}: bottom edge of menu is not active");
+    }
+}
+#[test]
+fn audit_landscape_two_rows_remain_reachable() {
+    let (w, u, _poll) = audit_window();
+    let pixels = draw(&w, &u, "audit-landscape-services", 640, 360);
+    assert_round_status(&pixels, 640, 193);
+    // Two different service cards fit below the controls, and both can be opened.
+    for (idx, y) in [(0, 187.), (1, 243.)] {
+        tap(&w, 100., y);
+        assert_eq!(u.get_opened_index(), idx, "card {idx} not reachable at {y}");
+        tap(&w, 100., y);
+        assert_eq!(u.get_opened_index(), -1);
+    }
+}
+#[test]
+fn audit_interrupted_single_does_not_keep_checking_label() {
+    let (_w, u, _poll) = audit_window();
+    u.invoke_check_one(2);
+    assert!(u.get_checking());
+    let start = Instant::now();
+    while u.get_checking() && start.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(15));
+        platform::update_timers_and_animations();
+    }
+    assert!(!u.get_checking());
+    let groq = u.get_items().row_data(2).unwrap();
+    assert!(u.get_updated().contains("прервана"));
+    assert!(!groq.ping.contains("проверяю"), "card claims to still be checking: {}", groq.ping);
+    assert!(u.get_recommendation().contains("прервана"), "stale pending recommendation: {}", u.get_recommendation());
+    assert_eq!(u.get_measured(), 0);
+    assert_eq!(u.get_history().row_count(), 0);
+}
+
+#[test]
+fn audit_incomplete_full_keeps_measured_card_without_receipt() {
+    fn partial(hosts: Hosts, tx: Sender<Msg>) {
+        tx.send(Msg::Ping { idx: hosts[0].0, text: "Синтетический ответ".into(), ok: true, ms: Some(5) }).unwrap();
+        tx.send(Msg::Done).unwrap();
+    }
+    fn full(hosts: Hosts, tx: Sender<Msg>) {
+        tx.send(Msg::Ping { idx: hosts[0].0, text: "Синтетический ответ".into(), ok: true, ms: Some(6) }).unwrap();
+        tx.send(Msg::Done).unwrap();
+    }
+    let (_w, base, _poll) = audit_window();
+    base.hide().unwrap();
+    let (ui, _timer) = make_ui_with_checks(partial, full, Err(io::Error::other("host fixture")));
+    let wait = || {
+        let start = Instant::now();
+        while ui.get_checking() && start.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(15));
+            platform::update_timers_and_animations();
+        }
+        assert!(!ui.get_checking());
+    };
+    ui.invoke_check_all(); wait();
+    assert!(ui.get_interrupted());
+    assert_eq!((ui.get_reached(), ui.get_measured(), ui.get_history().row_count()), (1,1,0));
+    assert!(ui.get_measure_label().contains("прервана"));
+    let items = ui.get_items();
+    assert_eq!(items.row_data(1).unwrap().ping_state, 1);
+    assert!(items.row_data(2).unwrap().ping.contains("не завершён"));
+    ui.invoke_check_one(2); wait();
+    assert!(!ui.get_interrupted(), "a fresh complete sample must clear the interruption");
+    assert_eq!((ui.get_reached(), ui.get_measured(), ui.get_history().row_count()), (1,1,0));
+    assert_eq!(ui.get_measure_label().as_str(), "Хост ответил");
+}

@@ -447,6 +447,18 @@ export component AppWindow inherits Window {
     in-out property <int> tab:0;
     in-out property <int> history-mode:0;
     private property <bool> compact:root.height<560px;
+    private property <bool> short-landscape:root.width>root.height && root.height<500px;
+    in property <bool> interrupted:false;
+    out property <string> measure-label:root.tab==1
+                        ? "Проверки, пинг и причины отказов."
+                        : root.interrupted ? "Проверка прервана, итог не подтверждён"
+                        : root.checking ? ("Проверено "+root.measured+" из "+(root.single?1:root.host-count))
+                        : root.single && root.measured>0 ? (root.reached>0?"Хост ответил":"Хост не ответил")
+                        : root.measured>0 && root.reached==0 ? ("Ответили 0 из "+root.measured+" с устройства")
+                        : root.measured>0 && root.measured<root.host-count
+                            ? ("Проверено "+root.measured+" из "+root.host-count+" · ответили "+root.reached)
+                        : root.measured>0 ? ("Ответили "+root.reached+" из "+root.measured)
+                        : "сервисов с TCP-проверкой";
     private property <bool> wave:root.checking;
     private property <bool> breathe:root.checking && !root.show-info;
     private property <bool> pulse:root.checking;
@@ -478,14 +490,15 @@ export component AppWindow inherits Window {
 
     VerticalLayout{
         x:0;y:0;width:root.width;height:root.height;
-        padding-left:24px;
-        padding-right:24px;
-        padding-top:max(root.compact?32px:40px, root.safe-area-insets.top + 12px);padding-bottom:24px;spacing:0px;
+        padding-left:max(24px, root.safe-area-insets.left + 8px);
+        padding-right:max(24px, root.safe-area-insets.right + 8px);
+        padding-top:max(root.short-landscape?16px:root.compact?24px:32px, root.safe-area-insets.top + 8px);
+        padding-bottom:max(root.short-landscape ? 8px : 24px, root.safe-area-insets.bottom + 4px);spacing:0px;
         opacity:root.shown ? 1 : 0;
         animate opacity {duration:700ms;easing:ease-out;}
 
-        // Шапка макета: логотип и «···».
-        HorizontalLayout{height:32px;spacing:12px;
+        // The small ellipsis has a full 48px action surface.
+        HorizontalLayout{height:48px;spacing:12px;
             Text{text:"Orbit";font-weight:650;font-size:21px;letter-spacing:-0.4px;
                 color:root.light ? #111111 : #ffffff;vertical-alignment:center;horizontal-stretch:1;}
             Rectangle{width:48px;background:transparent;
@@ -497,7 +510,18 @@ export component AppWindow inherits Window {
             }
         }
 
-        if !root.show-info:Rectangle{
+        if !root.show-info && root.short-landscape && root.tab==0:HorizontalLayout{
+            height:52px;spacing:16px;alignment:stretch;
+            Text{text:root.interrupted ? "—" : root.hero-value+" / "+root.hero-total;
+                font-size:26px;font-weight:600;vertical-alignment:center;
+                color:root.light ? #111111 : #f5f5f5;}
+            Text{text:root.measure-label;horizontal-stretch:1;font-size:13px;
+                wrap:word-wrap;vertical-alignment:center;color:root.light ? #333333 : #d0d0d0;}
+            VerticalLayout{alignment:center;
+                Pill{width:156px;height:48px;primary:true;light:root.light;active:!root.checking;
+                    caption:root.checking?"Идёт проверка…":"Проверить";pressed=>{root.check-all();}}}
+        }
+        if !root.show-info && !root.short-landscape:Rectangle{
             // Герой: облака сверху, цифра, подзаголовок, пилюля.
             height:root.compact ? 212px : (root.tab==1 ? 172px : 312px);
             vertical-stretch:0;
@@ -510,9 +534,9 @@ export component AppWindow inherits Window {
                 Cap{light:root.light;height:16px;
                     text:root.tab==1 ? "НА УСТРОЙСТВЕ" : "СЕТЕВОЙ ОБЗОР";}
                 if root.tab==0:HorizontalLayout{height:root.compact?56px:88px;spacing:8px;alignment:start;
-                    Text{width:root.compact?40px:64px;text:root.hero-value;font-size:root.compact?48px:82px;font-weight:300;
+                    Text{width:root.compact?40px:64px;text:root.interrupted?"—":root.hero-value;font-size:root.compact?48px:82px;font-weight:300;
                         letter-spacing:-3px;color:root.light ? #111111 : #f5f5f5;vertical-alignment:center;}
-                    Text{width:root.compact?64px:96px;text:"/ "+root.hero-total;font-size:root.compact?22px:34px;font-weight:300;
+                    Text{width:root.compact?64px:96px;text:root.interrupted?"":"/ "+root.hero-total;font-size:root.compact?22px:34px;font-weight:300;
                         color:root.light ? #555555 : #a8a8a8;vertical-alignment:center;}
                 }
                 if root.tab==1:Text{text:"История";height:root.compact?48px:60px;
@@ -522,15 +546,7 @@ export component AppWindow inherits Window {
                 Text{horizontal-stretch:1;wrap:word-wrap;overflow:elide;font-size:15px;
                     vertical-alignment:center;
                     color:root.light ? #333333 : #d0d0d0;
-                    text:root.tab==1
-                        ? "Проверки, пинг и причины отказов."
-                        : root.checking ? ("Проверено "+root.measured+" из "+(root.single?1:root.host-count))
-                        : root.single && root.measured>0 ? (root.reached>0?"Хост ответил":"Хост не ответил")
-                        : root.measured>0 && root.reached==0 ? ("Ответили 0 из "+root.measured+" с устройства")
-                        : root.measured>0 && root.measured<root.host-count
-                            ? ("Проверено "+root.measured+" из "+root.host-count+" · ответили "+root.reached)
-                        : root.measured>0 ? ("Ответили "+root.reached+" из "+root.measured)
-                        : "сервисов с TCP-проверкой";}
+                    text:root.measure-label;}
                 if root.tab==0 && root.checking:VerticalLayout{alignment:center;
                     OrbitSpinner{light:root.light;running:root.checking && !root.show-info;}}
                 }
@@ -543,7 +559,7 @@ export component AppWindow inherits Window {
                 if root.tab==0:Rectangle{height:root.checking?8px:16px;}
                 if root.tab==0:Pill{primary:true;light:root.light;height:root.compact?44px:52px;
                     caption:root.checking?"Идёт проверка…"
-                        : root.measured>0 && root.reached==0 ? "Проверить ещё раз" : "Проверить";
+                        : root.interrupted ? "Повторить проверку" : root.measured>0 && root.reached==0 ? "Проверить ещё раз" : "Проверить";
                     label:"Проверить доступность хостов";active:!root.checking;
                     pressed=>{root.check-all();}}
                 if root.tab==0:Rectangle{height:12px;}
@@ -586,6 +602,10 @@ export component AppWindow inherits Window {
                     wave-active:root.checking && (!root.single || card.idx==root.single-index) && card.host!="" && card.ping-state==0;
                     toggle=>{root.toggle-row(card.idx);}check-one=>{root.check-one(card.idx);}}
                 Rectangle{height:16px;}
+                if root.short-landscape:Text{text:root.recommendation;wrap:word-wrap;font-size:13px;
+                    color:root.light ? #333333 : #d8d8d8;}
+                if root.short-landscape:Text{text:root.summary;wrap:word-wrap;font-size:12px;
+                    color:root.light ? #555555 : #a8a8a8;}
                 Text{text:root.updated;wrap:word-wrap;font-size:12px;
                     color:root.light ? #555555 : #a8a8a8;}
                 Rectangle{height:16px;}
