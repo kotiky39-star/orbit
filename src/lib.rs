@@ -15,196 +15,25 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 slint::include_modules!();
 
-const STATUS_URL: Option<&str> = option_env!("ORBIT_STATUS_URL");
-const SNAPSHOT_DATE: &str = "22.12.2026";
+/// Живой снимок от Скифа в Drive Максима (anyone/reader), включён по умолчанию;
+/// при сборке можно переопределить ORBIT_STATUS_URL.
+const DEFAULT_STATUS_URL: &str =
+    "https://drive.usercontent.google.com/download?id=1fuL1L-t2-COaoDdEnNlpciHvT3VTawHW&export=download&confirm=t";
+const STATUS_URL: Option<&str> = match option_env!("ORBIT_STATUS_URL") {
+    Some(u) => Some(u),
+    None => Some(DEFAULT_STATUS_URL),
+};
+const SNAPSHOT_DATE: &str = "23.12.2026";
 const VERSION_CODE: i64 = include!(concat!(env!("OUT_DIR"), "/orbit_version_code.rs"));
 const VERSION_NAME: &str = env!("CARGO_PKG_VERSION");
-const UPDATE_MANIFEST_URL: Option<&str> = option_env!("ORBIT_MANIFEST_URL");
-const UPDATE_APK_URL: Option<&str> = option_env!("ORBIT_APK_URL");
-
-// ---------------------------------------------------------------- icons
-// Самописные пиксельные иконки 12x12, как в «Свече»/«Туши».
-const ICON_STAR: &[&str] = &[
-    ".....##.....",
-    ".....##.....",
-    "....####....",
-    ".##########.",
-    "..########..",
-    "...######...",
-    "...######...",
-    "..###..###..",
-    "..##....##..",
-    ".##......##.",
-    "............",
-    "............",
-];
-const ICON_CHAT: &[&str] = &[
-    ".##########.",
-    "#..........#",
-    "#..##..##..#",
-    "#..........#",
-    "#..######..#",
-    "#..........#",
-    ".##########.",
-    "....##......",
-    "...##.......",
-    "..##........",
-    "............",
-    "............",
-];
-const ICON_BOLT: &[&str] = &[
-    "......####..",
-    ".....####...",
-    "....####....",
-    "...#########",
-    "..########..",
-    ".....####...",
-    "....####....",
-    "...####.....",
-    "..####......",
-    ".####.......",
-    "####........",
-    "............",
-];
-const ICON_CLOUD: &[&str] = &[
-    "....####....",
-    "..########..",
-    ".##########.",
-    "############",
-    "############",
-    ".##########.",
-    "............",
-    "..##..##....",
-    "............",
-    "..##..##....",
-    "............",
-    "............",
-];
-const ICON_CHIP: &[&str] = &[
-    "..#..#..#...",
-    ".##########.",
-    ".#........#.",
-    ".#..####..#.",
-    "#...#..#...#",
-    "#...####...#",
-    ".#........#.",
-    ".#........#.",
-    ".##########.",
-    "..#..#..#...",
-    "............",
-    "............",
-];
-const ICON_G: &[&str] = &[
-    "...######...",
-    "..##....##..",
-    ".##.........",
-    ".##.........",
-    ".##...####..",
-    ".##.....##..",
-    "..##....##..",
-    "...######...",
-    "............",
-    "....##..##..",
-    "............",
-    "............",
-];
-const ICON_ROUTE: &[&str] = &[
-    ".##.........",
-    "####........",
-    ".##.........",
-    "..#.........",
-    "..####......",
-    ".....#......",
-    ".....####...",
-    "........#...",
-    "........####",
-    ".........##.",
-    "............",
-    "............",
-];
-const ICON_WAVE: &[&str] = &[
-    "............",
-    "..##....##..",
-    ".####..####.",
-    "##..####..##",
-    "#....##....#",
-    "............",
-    "..##....##..",
-    ".####..####.",
-    "##..####..##",
-    "#....##....#",
-    "............",
-    "............",
-];
-const ICON_EYE: &[&str] = &[
-    "....####....",
-    "..##....##..",
-    ".##..##..##.",
-    "#...####...#",
-    ".##..##..##.",
-    "..##....##..",
-    "....####....",
-    "............",
-    "............",
-    "............",
-    "............",
-    "............",
-];
-const ICON_MOON: &[&str] = &[
-    "......####..",
-    "....##....#.",
-    "...##.......",
-    "..##........",
-    "..##........",
-    "..##........",
-    "...##.......",
-    "....##....#.",
-    "......####..",
-    "............",
-    "............",
-    "............",
-];
-const ICON_CODE: &[&str] = &[
-    "....#....#..",
-    "...##....##.",
-    "..##......##",
-    ".##........#",
-    "..##......##",
-    "...##....##.",
-    "....#....#..",
-    "............",
-    "............",
-    "............",
-    "............",
-    "............",
-];
-
-fn pixel_icon(map: &[&str], dim: bool) -> Image {
-    let scale = 3u32;
-    let (w, h) = (12 * scale, 12 * scale);
-    let mut buf = SharedPixelBuffer::<slint::Rgba8Pixel>::new(w, h);
-    let px = buf.make_mut_slice();
-    let v: u8 = if dim { 0x8a } else { 0xf5 };
-    for (y, row) in map.iter().enumerate() {
-        for (x, ch) in row.chars().enumerate() {
-            if ch != '#' {
-                continue;
-            }
-            for dy in 0..scale {
-                for dx in 0..scale {
-                    let i = ((y as u32 * scale + dy) * w + (x as u32 * scale + dx)) as usize;
-                    px[i] = slint::Rgba8Pixel {
-                        r: v,
-                        g: v,
-                        b: v,
-                        a: 255,
-                    };
-                }
-            }
-        }
-    }
-    Image::from_rgba8(buf)
-}
+const UPDATE_MANIFEST_URL: Option<&str> = match option_env!("ORBIT_MANIFEST_URL") {
+    Some(u) => Some(u),
+    None => Some("https://drive.usercontent.google.com/download?id=1GUMl6Zyo5IwUDhkYTyNnkro0SVxTPM5z&export=download&confirm=t"),
+};
+const UPDATE_APK_URL: Option<&str> = match option_env!("ORBIT_APK_URL") {
+    Some(u) => Some(u),
+    None => Some("https://drive.usercontent.google.com/download?id=1xn91xSE3QqANfTGJO1a2-8aVJE4RYVym&export=download&confirm=t"),
+};
 
 // ---------------------------------------------------------------- data
 #[derive(Clone)]
@@ -214,26 +43,24 @@ struct Entry {
     model: String,
     status: String,
     detail: String,
-    limit: &'static str,
+    limit: String,
     host: Option<&'static str>,
     state: i32, // 0 ok, 1 warn, 2 bad, 3 off
-    icon: &'static [&'static str],
     ping: String,
     ping_state: i32, // 0 unknown, 1 ok, 2 fail
     ping_ms: Option<u128>,
 }
 
 fn initial_entries() -> Vec<Entry> {
-    let mk = |id, name, model: &str, status: &str, detail: &str, limit, host, state, icon| Entry {
+    let mk = |id, name, model: &str, status: &str, detail: &str, limit: &str, host, state| Entry {
         id,
         name,
         model: model.into(),
         status: status.into(),
         detail: detail.into(),
-        limit,
+        limit: limit.into(),
         host,
         state,
-        icon,
         ping: match host {
             Some(h) => format!("TCP: ещё не проверяли · {h}"),
             None => "пинг: —".into(),
@@ -251,7 +78,6 @@ fn initial_entries() -> Vec<Entry> {
             "лимиты — по твоему тарифу Muse",
             None,
             0,
-            ICON_STAR,
         ),
         mk(
             "glm",
@@ -259,10 +85,9 @@ fn initial_entries() -> Vec<Entry> {
             "glm-4.5-flash",
             "работает",
             "бесплатная вторая; glm-4.7-flash бывает перегружена (429)",
-            "бесплатный тариф Zhipu",
+            "бесплатный тариф Zhipu; остаток API не отдаёт",
             Some("open.bigmodel.cn"),
             0,
-            ICON_CHAT,
         ),
         mk(
             "groq",
@@ -270,10 +95,9 @@ fn initial_entries() -> Vec<Entry> {
             "openai/gpt-oss-120b",
             "работает",
             "самая быстрая из вторых, отвечает примерно за секунду",
-            "бесплатный тариф Groq",
+            "бесплатный тариф Groq; остаток API не отдаёт",
             Some("api.groq.com"),
             0,
-            ICON_BOLT,
         ),
         mk(
             "cloudflare",
@@ -281,10 +105,9 @@ fn initial_entries() -> Vec<Entry> {
             "@cf/meta/llama-3.1-8b-instruct",
             "работает",
             "запасная вторая модель на Workers AI",
-            "10 000 нейронов/день бесплатно",
+            "10 000 нейронов/день бесплатно; сброс ежедневно в 09:00 по Чите (00:00 UTC); остаток без ключа не виден",
             Some("api.cloudflare.com"),
             0,
-            ICON_CLOUD,
         ),
         mk(
             "sambanova",
@@ -295,7 +118,6 @@ fn initial_entries() -> Vec<Entry> {
             "без способа оплаты не обслуживает",
             Some("api.sambanova.ai"),
             1,
-            ICON_CHIP,
         ),
         mk(
             "gigachat",
@@ -306,7 +128,6 @@ fn initial_entries() -> Vec<Entry> {
             "бесплатный пакет для физлиц",
             Some("api.giga.chat"),
             2,
-            ICON_G,
         ),
         mk(
             "openrouter",
@@ -317,7 +138,6 @@ fn initial_entries() -> Vec<Entry> {
             "—",
             Some("openrouter.ai"),
             2,
-            ICON_ROUTE,
         ),
         mk(
             "cohere",
@@ -328,7 +148,6 @@ fn initial_entries() -> Vec<Entry> {
             "—",
             Some("api.cohere.com"),
             2,
-            ICON_WAVE,
         ),
         mk(
             "nvidia",
@@ -339,7 +158,6 @@ fn initial_entries() -> Vec<Entry> {
             "—",
             Some("integrate.api.nvidia.com"),
             3,
-            ICON_EYE,
         ),
         mk(
             "deepseek",
@@ -350,7 +168,6 @@ fn initial_entries() -> Vec<Entry> {
             "—",
             None,
             3,
-            ICON_MOON,
         ),
         mk(
             "codex",
@@ -361,7 +178,6 @@ fn initial_entries() -> Vec<Entry> {
             "—",
             None,
             3,
-            ICON_CODE,
         ),
     ]
 }
@@ -369,7 +185,7 @@ fn initial_entries() -> Vec<Entry> {
 fn summary_line(entries: &[Entry]) -> String {
     let count = |s: i32| entries.iter().filter(|e| e.state == s).count();
     format!(
-        "снимок: работают {} · с нюансами {} · недоступны {} · выключены {}",
+        "работают {} · нюансы {} · недоступны {} · выключены {}",
         count(0),
         count(1),
         count(2),
@@ -435,31 +251,114 @@ enum Msg {
         status: String,
         detail: String,
         state: i32,
+        limit: Option<String>,
     },
     Updated(String),
     Done,
     UpdateStatus(String),
     Offer(channel::Release),
-    UpdateReady(String),
+    DownloadFailed(channel::Release, String),
+    UpdateReady(channel::Release, String),
 }
 
-fn ping_host(host: &str) -> (String, bool, Option<u128>) {
+fn ping_once(host: &str) -> (String, bool, Option<u128>) {
     let started = Instant::now();
-    let addrs = match (host, 443).to_socket_addrs() {
-        Ok(it) => it,
-        Err(_) => return (format!("TCP: DNS не ответил · {host}"), false, None),
+    let addrs: Vec<_> = match (host, 443).to_socket_addrs() {
+        Ok(it) => it.collect(),
+        Err(e) => {
+            return (
+                format!("✗ DNS не ответил ({}) · {host} — похоже, нет сети или глушилки", e.kind()),
+                false,
+                None,
+            )
+        }
     };
+    if addrs.is_empty() {
+        return (format!("✗ DNS не дал адресов · {host}"), false, None);
+    }
+    let mut last_err = String::new();
     for addr in addrs {
-        let remaining = Duration::from_secs(5).saturating_sub(started.elapsed());
+        let remaining = Duration::from_secs(4).saturating_sub(started.elapsed());
         if remaining.is_zero() {
             break;
         }
-        if TcpStream::connect_timeout(&addr, remaining.min(Duration::from_secs(2))).is_ok() {
-            let ms = started.elapsed().as_millis();
-            return (format!("TCP: {ms} мс · {host}:443"), true, Some(ms));
+        match TcpStream::connect_timeout(&addr, remaining.min(Duration::from_secs(2))) {
+            Ok(_) => {
+                let ms = started.elapsed().as_millis();
+                return (format!("✓ отвечает · {ms} мс · {host}:443"), true, Some(ms));
+            }
+            Err(e) => {
+                last_err = match e.kind() {
+                    io::ErrorKind::TimedOut => {
+                        "таймаут — сеть слабая, либо хост режется VPN/геоблоком".into()
+                    }
+                    io::ErrorKind::ConnectionRefused => {
+                        "соединение отклонено — хост или фильтр на пути отказал".into()
+                    }
+                    io::ErrorKind::NetworkUnreachable | io::ErrorKind::HostUnreachable => {
+                        "сеть недоступна — нет интернета на телефоне".into()
+                    }
+                    k => format!("нет соединения ({k})"),
+                };
+            }
         }
     }
-    (format!("TCP: нет соединения · {host}:443"), false, None)
+    (format!("✗ {last_err} · {host}:443"), false, None)
+}
+
+/// HTTPS поверх TCP: любой HTTP-ответ (хоть 404/401 без ключа) значит,
+/// что API-край жив, а не просто открыт порт. Молчание HTTPS не отменяет
+/// TCP-результат, а честно помечается.
+fn https_probe(host: &str) -> Option<u16> {
+    let url = format!("https://{host}/");
+    match ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(Duration::from_secs(4))
+        .build()
+        .get(&url)
+        .call()
+    {
+        Ok(resp) => Some(resp.status()),
+        Err(ureq::Error::Status(code, _)) => Some(code),
+        Err(_) => None,
+    }
+}
+fn decorate_https(
+    host: &str,
+    result: (String, bool, Option<u128>),
+    probe: fn(&str) -> Option<u16>,
+) -> (String, bool, Option<u128>) {
+    if !result.1 {
+        return result;
+    }
+    let ms = result.2.unwrap_or(0);
+    match probe(host) {
+        Some(code) => (
+            format!("✓ HTTPS отвечает (код {code}) · {ms} мс · {host}"),
+            true,
+            result.2,
+        ),
+        None => (
+            format!("✓ TCP отвечает, HTTPS не подтвердился · {ms} мс · {host}"),
+            true,
+            result.2,
+        ),
+    }
+}
+fn ping_host(host: &str) -> (String, bool, Option<u128>) {
+    let first = ping_once(host);
+    if first.1 {
+        return decorate_https(host, first, https_probe);
+    }
+    // Один повтор против ложных падений на рваной связи.
+    std::thread::sleep(Duration::from_secs(2));
+    let second = ping_once(host);
+    if second.1 {
+        let decorated = decorate_https(host, second, https_probe);
+        (format!("{} (со второй попытки)", decorated.0), true, decorated.2)
+    } else {
+        (format!("{} · повтор тоже не ответил", second.0), false, None)
+    }
 }
 
 /// One in-flight resolver per known host, including across slow/timed-out requests.
@@ -467,7 +366,7 @@ fn ping_host(host: &str) -> (String, bool, Option<u128>) {
 type Hosts = Vec<(usize, &'static str)>;
 type Probe = fn(&str) -> (String, bool, Option<u128>);
 fn check_hosts(hosts: Hosts, tx: &Sender<Msg>) {
-    check_hosts_with(hosts, tx, Duration::from_secs(7), ping_host)
+    check_hosts_with(hosts, tx, Duration::from_secs(16), ping_host)
 }
 fn check_hosts_with(hosts: Hosts, tx: &Sender<Msg>, max_wait: Duration, probe: Probe) {
     use std::collections::{BTreeMap, HashSet};
@@ -548,6 +447,10 @@ fn parse_feed(bytes: &[u8]) -> Option<serde_json::Value> {
             || !i["detail"]
                 .as_str()
                 .is_some_and(|t| t.chars().count() <= 512)
+            || !(i["limit"].is_null()
+                || i["limit"]
+                    .as_str()
+                    .is_some_and(|t| !t.is_empty() && t.chars().count() <= 192))
         {
             return None;
         }
@@ -570,12 +473,12 @@ fn fetch_statuses(tx: &Sender<Msg>) {
         parse_feed(&bytes)
     };
     let Some(value) = read() else {
-        let _=tx.send(Msg::Updated("Обновить снимок не удалось. Показаны последние загруженные статусы; TCP проверяется отдельно.".into()));
+        let _=tx.send(Msg::Updated("Живой снимок из Drive не загрузился — показан встроенный снимок от 23.12.2026. TCP проверяется отдельно.".into()));
         return;
     };
     if let Some(updated) = value["updated"].as_str() {
         let _ = tx.send(Msg::Updated(format!(
-            "Статусы от Скифа обновлены: {updated}. Проверка TCP показывает доступность хоста, но не состояние модели."
+            "Живой снимок от Скифа (Google Drive), обновлён: {updated}. Проверка TCP показывает доступность хоста, но не состояние модели."
         )));
     }
     if let Some(items) = value["items"].as_array() {
@@ -586,6 +489,7 @@ fn fetch_statuses(tx: &Sender<Msg>) {
                     status: status.into(),
                     detail: item["detail"].as_str().unwrap_or_default().into(),
                     state: item["state"].as_i64().unwrap_or(1) as i32,
+                    limit: item["limit"].as_str().map(str::to_owned),
                 });
             }
         }
@@ -619,7 +523,7 @@ fn download_update(release: channel::Release) -> Result<Msg, String> {
         std::fs::create_dir_all(&dir)?;
         let tmp = dir.join("orbit-update.part");
         let dest = dir.join("shtab-update.apk");
-        let body = channel::get(&release.url, 45)?;
+        let body = channel::get(&release.url, 180)?;
         if body
             .header("Content-Length")
             .and_then(|s| s.parse::<u64>().ok())
@@ -649,31 +553,856 @@ fn download_update(release: channel::Release) -> Result<Msg, String> {
         Ok(dest)
     })();
     result
-        .map(|path| Msg::UpdateReady(path.to_string_lossy().into_owned()))
+        .map(|path| Msg::UpdateReady(release, path.to_string_lossy().into_owned()))
         .map_err(|e| e.to_string())
 }
 
+/// Скачанный APK ещё на месте: повторное нажатие ставит его сразу, без
+/// повторной проверки и скачивания (например, после выдачи разрешения
+/// на установку в настройках Android). Если установщик уже забрал файл,
+/// его нет — тогда идём обычным путём проверки/скачивания.
+fn ready_to_install(path: Option<&str>) -> bool {
+    path.is_some_and(|p| std::path::Path::new(p).is_file())
+}
+
+const INSTALL_HINT: &str =
+    "передано установщику Android · если открылось разрешение — разреши установку и нажми ещё раз";
+
+// ---------------------------------------------------------------- settings
+#[derive(Clone, Copy, Default)]
+struct Settings {
+    light: bool,
+    only_working: bool,
+    autocheck: bool,
+    monitor: bool,
+}
+impl Settings {
+    fn load(dir: &std::path::Path) -> Settings {
+        let mut out = Settings::default();
+        if let Ok(text) = std::fs::read_to_string(dir.join("settings.txt")) {
+            for line in text.lines() {
+                if let Some((k, v)) = line.split_once('=') {
+                    let on = v.trim() == "1";
+                    match k.trim() {
+                        "light" => out.light = on,
+                        "only_working" => out.only_working = on,
+                        "autocheck" => out.autocheck = on,
+                        "monitor" => out.monitor = on,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        out
+    }
+    fn save(&self, dir: &std::path::Path) {
+        let _ = std::fs::create_dir_all(dir);
+        let text = format!(
+            "light={}\nonly_working={}\nautocheck={}\nmonitor={}\n",
+            self.light as u8, self.only_working as u8,
+            self.autocheck as u8, self.monitor as u8
+        );
+        let tmp = dir.join("settings.txt.tmp");
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, dir.join("settings.txt"));
+        }
+    }
+}
+
+// ---------------------------------------------------------------- analytics
+/// Разбор деталей одной записи истории:
+/// "GLM · Zhipu 84 мс, Groq ✗ (таймаут)". Старые записи без причины
+/// ("Groq ✗") читаются так же, причина остаётся пустой.
+fn history_details(summary: &str) -> Vec<(String, Option<u128>, String)> {
+    let Some((_, rest)) = summary.split_once("среднее время TCP ") else {
+        return Vec::new();
+    };
+    let Some((_, details)) = rest.split_once(" · ") else {
+        return Vec::new();
+    };
+    details
+        .split(", ")
+        .filter_map(|part| {
+            if let Some((name, cause)) = part.split_once(" ✗ (") {
+                let cause = cause.strip_suffix(')')?;
+                Some((name.to_owned(), None, cause.to_owned()))
+            } else if let Some(name) = part.strip_suffix(" ✗") {
+                Some((name.to_owned(), None, String::new()))
+            } else if let Some(name) = part.strip_suffix(" ✓") {
+                Some((name.to_owned(), Some(0), String::new()))
+            } else if let Some(body) = part.strip_suffix(" мс") {
+                let (name, ms) = body.rsplit_once(' ')?;
+                Some((name.to_owned(), Some(ms.parse().ok()?), String::new()))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+/// Короткая причина отказа для записи в историю и журнал инцидентов.
+fn short_cause(ping: &str) -> &'static str {
+    if ping.contains("DNS") {
+        "DNS не ответил"
+    } else if ping.contains("сеть недоступна") {
+        "сеть недоступна"
+    } else if ping.contains("отклонено") {
+        "соединение отклонено"
+    } else if ping.contains("время ожидания истекло") {
+        "время ожидания истекло"
+    } else if ping.contains("предыдущий запрос") {
+        "предыдущий DNS ещё не завершён"
+    } else if ping.contains("таймаут") {
+        "таймаут"
+    } else {
+        "нет соединения"
+    }
+}
+fn stats_for(name: &str, history: &[(String, String)]) -> String {
+    let mut total = 0u32;
+    let mut up = 0u32;
+    let mut ms_sum = 0u128;
+    let mut ms_n = 0u128;
+    for (_, summary) in history {
+        for (n, ms, _) in history_details(summary) {
+            if n == name {
+                total += 1;
+                if let Some(ms) = ms {
+                    up += 1;
+                    if ms > 0 {
+                        ms_sum += ms;
+                        ms_n += 1;
+                    }
+                }
+            }
+        }
+    }
+    if total == 0 {
+        return String::new();
+    }
+    if ms_n > 0 {
+        format!(
+            "в истории: отвечал {up}/{total} · средний пинг {} мс",
+            ms_sum / ms_n
+        )
+    } else {
+        format!("в истории: отвечал {up}/{total}")
+    }
+}
+fn history_stats_line(entries: &[Entry], history: &[(String, String)]) -> String {
+    if history.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<String> = entries
+        .iter()
+        .filter(|e| e.host.is_some())
+        .filter_map(|e| {
+            let mut total = 0u32;
+            let mut up = 0u32;
+            for (_, summary) in history {
+                for (n, ms, _) in history_details(summary) {
+                    if n == e.name {
+                        total += 1;
+                        if ms.is_some() {
+                            up += 1;
+                        }
+                    }
+                }
+            }
+            (total > 0).then(|| format!("{} {up}/{total}", e.name.split(" ·").next().unwrap_or(e.name)))
+        })
+        .collect();
+    if parts.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Аптайм по истории ({} проверок): {}",
+        history.len(),
+        parts.join(" · ")
+    )
+}
+/// График пинга одного сервиса по истории: линия в координатах 100x36,
+/// сбои — разрывы линии. Возвращает команды Path и честную подпись:
+/// без замеров график не выдумывается.
+fn chart_for(name: &str, history: &[(String, String)]) -> (String, String) {
+    let mut series: Vec<Option<u128>> = history
+        .iter()
+        .rev()
+        .filter_map(|(_, summary)| {
+            history_details(summary)
+                .into_iter()
+                .find(|(n, _, _)| n == name)
+                .map(|(_, ms, _)| ms.filter(|v| *v > 0))
+        })
+        .collect();
+    if series.len() > 24 {
+        series.drain(..series.len() - 24);
+    }
+    let values: Vec<u128> = series.iter().filter_map(|v| *v).collect();
+    let fails = series.len() - values.len();
+    if series.is_empty() {
+        return (
+            String::new(),
+            "график пинга появится после проверок с этого телефона".into(),
+        );
+    }
+    if values.len() < 2 {
+        let label = match values.first() {
+            Some(ms) => format!(
+                "график пинга: пока один замер {ms} мс из {} проверок, линия появится после второго",
+                series.len()
+            ),
+            None => format!(
+                "график пинга: успешных замеров нет ({} проверок, все без ответа)",
+                series.len()
+            ),
+        };
+        return (String::new(), label);
+    }
+    let min = *values.iter().min().unwrap();
+    let max = *values.iter().max().unwrap();
+    let n = series.len();
+    let mut commands = String::new();
+    let mut in_run = false;
+    for (i, value) in series.iter().enumerate() {
+        let Some(ms) = value else {
+            in_run = false;
+            continue;
+        };
+        let x = if n > 1 {
+            2.0 + i as f64 * 96.0 / (n - 1) as f64
+        } else {
+            50.0
+        };
+        let y = if max > min {
+            32.0 - (*ms - min) as f64 * 28.0 / (max - min) as f64
+        } else {
+            18.0
+        };
+        commands.push_str(&format!("{} {x:.1} {y:.1} ", if in_run { "L" } else { "M" }));
+        // Одиночная точка между сбоями: короткий отрезок, иначе её не видно.
+        let next_ok = series.get(i + 1).is_some_and(|v| v.is_some());
+        if !in_run && !next_ok {
+            commands.push_str(&format!("L {:.1} {y:.1} ", x + 0.8));
+        }
+        in_run = true;
+    }
+    let label = format!(
+        "пинг, последние {n} проверок: мин {min} · макс {max} мс · последний {} мс{}",
+        values.last().unwrap(),
+        if fails > 0 {
+            format!(" · без ответа: {fails} (разрывы линии)")
+        } else {
+            String::new()
+        }
+    );
+    (commands, label)
+}
+/// "23.12.2026 08:19" (Чита) -> минуты, для длительностей инцидентов.
+fn parse_when(when: &str) -> Option<i64> {
+    let (date, time) = when.split_once(' ')?;
+    let mut d = date.split('.');
+    let (day, month, year) = (
+        d.next()?.parse::<i64>().ok()?,
+        d.next()?.parse::<i64>().ok()?,
+        d.next()?.parse::<i64>().ok()?,
+    );
+    let (hh, mm) = time.split_once(':')?;
+    // days-from-civil (Howard Hinnant)
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 1440 + hh.parse::<i64>().ok()? * 60 + mm.parse::<i64>().ok()?)
+}
+fn duration_phrase(mins: i64) -> String {
+    if mins < 60 {
+        format!("{mins} мин")
+    } else if mins < 1440 {
+        format!("{} ч {:02} мин", mins / 60, mins % 60)
+    } else {
+        format!("{} дн {} ч", mins / 1440, (mins % 1440) / 60)
+    }
+}
+struct Incident {
+    title: String,
+    detail: String,
+    ongoing: bool,
+    start_min: i64,
+    duration_min: Option<i64>,
+    cause: String,
+}
+/// Журнал инцидентов из истории проверок и лога фоновой проверки.
+/// Проверка, где не ответил ни один хост, — инцидент сети телефона,
+/// а не восемь падений провайдеров: в переходы сервисов она не входит.
+/// Длительность честная по проверкам: точный момент падения между
+/// проверками неизвестен.
+fn incidents(
+    entries: &[Entry],
+    history: &[(String, String)],
+    monitor_log: &str,
+) -> Vec<Incident> {
+    let checks: Vec<(&String, &String)> =
+        history.iter().rev().map(|(w, s)| (w, s)).collect();
+    let all_down = |summary: &str| {
+        measurements(summary).is_some_and(|(hits, total, _)| hits == 0 && total >= 4)
+    };
+    let mut out: Vec<Incident> = Vec::new();
+    // Инциденты сети: подряд идущие проверки без единого ответа.
+    let mut net_start: Option<(&String, usize)> = None;
+    for (i, (when, summary)) in checks.iter().enumerate() {
+        if all_down(summary) {
+            if net_start.is_none() {
+                net_start = Some((when, 1));
+            } else if let Some((_, count)) = net_start.as_mut() {
+                *count += 1;
+            }
+        } else if let Some((start, count)) = net_start.take() {
+            out.push(Incident {
+                title: "Сеть на телефоне".into(),
+                detail: format!(
+                    "ни один хост не ответил ({count} проверк{}) · с {start} · снова ответили {when} · похоже, нет сети или глушилки, а не легли все ИИ",
+                    if count == 1 { "а" } else { "и" }
+                ),
+                ongoing: false,
+                start_min: parse_when(start).unwrap_or(i as i64),
+                duration_min: match (parse_when(start), parse_when(when)) {
+                    (Some(a), Some(b)) if b > a => Some(b - a),
+                    _ => None,
+                },
+                cause: "сеть телефона".into(),
+            });
+        }
+    }
+    if let Some((start, count)) = net_start {
+        out.push(Incident {
+            title: "Сеть на телефоне".into(),
+            detail: format!(
+                "ни один хост не ответил ({count} проверк{}) · с {start} · по последней проверке связь не вернулась · похоже, нет сети или глушилки",
+                if count == 1 { "а" } else { "и" }
+            ),
+            ongoing: true,
+            start_min: parse_when(start).unwrap_or(i64::MAX),
+            duration_min: None,
+            cause: "сеть телефона".into(),
+        });
+    }
+    // Инциденты сервисов по переходам отвечал -> не отвечал -> отвечал.
+    for entry in entries.iter().filter(|e| e.host.is_some()) {
+        let mut state: Option<bool> = None;
+        let mut open: Option<(String, String, bool)> = None; // начало, причина, первая запись
+        let mut last_when = String::new();
+        for (when, summary) in &checks {
+            if all_down(summary) {
+                continue;
+            }
+            let Some((_, ms, cause)) = history_details(summary)
+                .into_iter()
+                .find(|(n, _, _)| n == entry.name)
+            else {
+                continue;
+            };
+            last_when = (*when).clone();
+            if ms.is_some() {
+                if let Some((start, cause, first)) = open.take() {
+                    let dur_min = match (parse_when(&start), parse_when(when)) {
+                        (Some(a), Some(b)) if b > a => Some(b - a),
+                        _ => None,
+                    };
+                    let dur = dur_min
+                        .map(|m| format!(" · между проверками {}", duration_phrase(m)))
+                        .unwrap_or_default();
+                    out.push(Incident {
+                        title: entry.name.into(),
+                        detail: format!(
+                            "{} {start} · снова ответил {when}{dur}{}",
+                            if first {
+                                "уже не отвечал при первой записи"
+                            } else {
+                                "перестал отвечать"
+                            },
+                            if cause.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" · причина: {cause}")
+                            }
+                        ),
+                        ongoing: false,
+                        start_min: parse_when(&start).unwrap_or(0),
+                        duration_min: dur_min,
+                        cause: cause.clone(),
+                    });
+                }
+                state = Some(true);
+            } else {
+                if state != Some(false) {
+                    open = Some(((*when).clone(), cause, state.is_none()));
+                }
+                state = Some(false);
+            }
+        }
+        if let Some((start, cause, first)) = open {
+            out.push(Incident {
+                title: entry.name.into(),
+                detail: format!(
+                    "{} {start} · по последней проверке ({last_when}) не отвечает{}",
+                    if first {
+                        "уже не отвечал при первой записи"
+                    } else {
+                        "перестал отвечать"
+                    },
+                    if cause.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · причина: {cause}")
+                    }
+                ),
+                ongoing: true,
+                start_min: parse_when(&start).unwrap_or(i64::MAX),
+                duration_min: None,
+                cause,
+            });
+        }
+    }
+    // Фоновая проверка пишет переходы GLM/Groq/Cloudflare в лог
+    // "дата\tимя\t0|1"; пары падение/восстановление — тоже инциденты.
+    let mut monitor_open: std::collections::HashMap<String, String> = Default::default();
+    for line in monitor_log.lines() {
+        let mut parts = line.split('\t');
+        let (Some(when), Some(name), Some(up)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        if up == "0" {
+            monitor_open
+                .entry(name.to_owned())
+                .or_insert_with(|| when.to_owned());
+        } else if up == "1" {
+            if let Some(start) = monitor_open.remove(name) {
+                let dur_min = match (parse_when(&start), parse_when(when)) {
+                    (Some(a), Some(b)) if b > a => Some(b - a),
+                    _ => None,
+                };
+                let dur = dur_min
+                    .map(|m| format!(" · между проверками {}", duration_phrase(m)))
+                    .unwrap_or_default();
+                out.push(Incident {
+                    title: name.to_owned(),
+                    detail: format!(
+                        "фоновая проверка: перестал отвечать {start} · снова ответил {when}{dur}"
+                    ),
+                    ongoing: false,
+                    start_min: parse_when(&start).unwrap_or(0),
+                    duration_min: dur_min,
+                    cause: String::new(),
+                });
+            }
+        }
+    }
+    for (name, start) in monitor_open {
+        out.push(Incident {
+            title: name,
+            detail: format!(
+                "фоновая проверка: перестал отвечать {start} · восстановления ещё не было"
+            ),
+            ongoing: true,
+            start_min: parse_when(&start).unwrap_or(i64::MAX),
+            duration_min: None,
+            cause: String::new(),
+        });
+    }
+    out.sort_by(|a, b| b.start_min.cmp(&a.start_min));
+    out
+}
+fn incidents_stats_line(list: &[Incident], history_len: usize) -> String {
+    if history_len == 0 && list.is_empty() {
+        return String::new();
+    }
+    let ongoing = list.iter().filter(|i| i.ongoing).count();
+    let mut out = format!(
+        "По {history_len} проверкам из приложения и фоновой проверке: инцидентов {} · сейчас не отвечают: {ongoing}.",
+        list.len()
+    );
+    if let Some(longest) = list
+        .iter()
+        .filter_map(|i| i.duration_min.map(|m| (m, &i.title)))
+        .max()
+    {
+        out.push_str(&format!(
+            " Самый долгий закрытый: {} ({} между проверками).",
+            longest.1,
+            duration_phrase(longest.0)
+        ));
+    }
+    // Самая частая известная причина и повторные падения одного сервиса.
+    let mut causes: Vec<(&str, usize)> = Vec::new();
+    for incident in list.iter().filter(|i| !i.cause.is_empty()) {
+        match causes.iter_mut().find(|(c, _)| *c == incident.cause) {
+            Some((_, n)) => *n += 1,
+            None => causes.push((&incident.cause, 1)),
+        }
+    }
+    if let Some((cause, n)) = causes.iter().max_by_key(|(_, n)| *n) {
+        if *n > 1 {
+            out.push_str(&format!(" Частая причина: {cause} ({n} раз)."));
+        }
+    }
+    let mut titles: Vec<(&str, usize)> = Vec::new();
+    for incident in list {
+        match titles.iter_mut().find(|(t, _)| *t == incident.title) {
+            Some((_, n)) => *n += 1,
+            None => titles.push((&incident.title, 1)),
+        }
+    }
+    if let Some((title, n)) = titles.iter().max_by_key(|(_, n)| *n) {
+        if *n > 1 {
+            out.push_str(&format!(" Чаще всех падал: {title} ({n} раза)."));
+        }
+    }
+    out.push_str(" Момент падения между проверками точно не известен.");
+    out
+}
+fn copy_journal_text(list: &[Incident], history_len: usize) -> String {
+    let mut out = format!(
+        "Orbit · журнал инцидентов · {}\n{}\n",
+        now_chita(),
+        incidents_stats_line(list, history_len)
+    );
+    for incident in list.iter().take(20) {
+        out.push_str(&format!(
+            "{} {} — {}\n",
+            if incident.ongoing { "✗" } else { "·" },
+            incident.title,
+            incident.detail
+        ));
+    }
+    out
+}
+/// Тип сети телефона в момент проверки. Коды даёт Platform.networkKind:
+/// сравнение Wi-Fi / мобильной / VPN строится только по записанным проверкам,
+/// старые записи без пометки честно попадают в «не записана».
+fn network_label(code: i32) -> &'static str {
+    match code {
+        1 => "Wi-Fi",
+        2 => "мобильная",
+        3 => "VPN",
+        4 => "VPN поверх Wi-Fi",
+        5 => "VPN поверх мобильной",
+        6 => "другая сеть",
+        _ => "не определена",
+    }
+}
+fn summary_network(summary: &str) -> &str {
+    summary
+        .strip_prefix("сеть: ")
+        .and_then(|rest| rest.split_once(" · "))
+        .map(|(label, _)| label)
+        .unwrap_or("не записана")
+}
+struct HeatCellData {
+    hour: i32,
+    level: i32, // 0 нет данных, 1 плохо, 2 средне, 3 хорошо
+    label: String,
+}
+/// Тепловая карта надёжности по часам (Чита): доля ответивших хостов
+/// в проверках этого часа. Пустой час — не ноль, а «проверок не было».
+fn heatmap(history: &[(String, String)]) -> (Vec<HeatCellData>, String) {
+    let mut hits = [0i32; 24];
+    let mut probes = [0i32; 24];
+    let mut checks = [0i32; 24];
+    for (when, summary) in history {
+        let Some(hour) = when
+            .split_once(' ')
+            .and_then(|(_, t)| t.split_once(':'))
+            .and_then(|(h, _)| h.parse::<usize>().ok())
+            .filter(|h| *h < 24)
+        else {
+            continue;
+        };
+        if let Some((h, total, _)) = measurements(summary) {
+            hits[hour] += h;
+            probes[hour] += total;
+            checks[hour] += 1;
+        }
+    }
+    let cells: Vec<HeatCellData> = (0..24)
+        .map(|hour| {
+            if probes[hour] == 0 {
+                HeatCellData { hour: hour as i32, level: 0, label: "—".into() }
+            } else {
+                let pct = hits[hour] * 100 / probes[hour];
+                HeatCellData {
+                    hour: hour as i32,
+                    level: if pct >= 90 { 3 } else if pct >= 60 { 2 } else { 1 },
+                    label: format!("{pct}%"),
+                }
+            }
+        })
+        .collect();
+    let rated: Vec<(usize, i32)> = (0..24)
+        .filter(|h| probes[*h] > 0)
+        .map(|h| (h, hits[h] * 100 / probes[h]))
+        .collect();
+    if rated.is_empty() {
+        return (
+            cells,
+            "Тепловая карта по часам появится после проверок: пока данных нет.".into(),
+        );
+    }
+    let best = rated.iter().max_by_key(|(_, pct)| *pct).unwrap();
+    let worst = rated.iter().min_by_key(|(_, pct)| *pct).unwrap();
+    let total_checks: i32 = checks.iter().sum();
+    (
+        cells,
+        format!(
+            "Доля ответивших хостов по часу проверки (Чита), всего проверок: {total_checks}. Лучше всего в {:02}:00 ({}%, проверок {}), хуже всего в {:02}:00 ({}%, проверок {}). Пустая клетка — проверок в этот час не было, а не ноль надёжности.",
+            best.0, best.1, checks[best.0], worst.0, worst.1, checks[worst.0]
+        ),
+    )
+}
+/// Сравнение сетей по записанной истории: где именно связь убивает доступ.
+fn network_stats_line(history: &[(String, String)]) -> String {
+    const ORDER: [&str; 8] = [
+        "Wi-Fi",
+        "мобильная",
+        "VPN поверх Wi-Fi",
+        "VPN поверх мобильной",
+        "VPN",
+        "другая сеть",
+        "не определена",
+        "не записана",
+    ];
+    let mut lines: Vec<String> = Vec::new();
+    for label in ORDER {
+        let mut checks = 0u32;
+        let mut hits = 0i32;
+        let mut probes = 0i32;
+        let mut ms_sum = 0u128;
+        let mut ms_n = 0u128;
+        for (_, summary) in history {
+            if summary_network(summary) != label {
+                continue;
+            }
+            checks += 1;
+            if let Some((h, total, _)) = measurements(summary) {
+                hits += h;
+                probes += total;
+            }
+            for (_, ms, _) in history_details(summary) {
+                if let Some(ms) = ms.filter(|v| *v > 0) {
+                    ms_sum += ms;
+                    ms_n += 1;
+                }
+            }
+        }
+        if checks == 0 {
+            continue;
+        }
+        let mut line = format!("{label}: проверок {checks}");
+        if probes > 0 {
+            line.push_str(&format!(" · отвечали {}%", hits * 100 / probes));
+        }
+        if ms_n > 0 {
+            line.push_str(&format!(" · средний пинг {} мс", ms_sum / ms_n));
+        }
+        lines.push(line);
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "Сравнение сетей по истории (тип сети записывается с версии 1.7.0):\n",
+    );
+    out.push_str(&lines.join("\n"));
+    if lines.iter().any(|l| l.starts_with("не записана")) {
+        out.push_str("\nСтарые проверки без пометки сети в сравнение Wi-Fi/мобильной/VPN не входят.");
+    }
+    out
+}
+fn copy_history_text(
+    entries: &[Entry],
+    history: &[(String, String)],
+    monitor_log: &str,
+) -> String {
+    let (_, heat_line) = heatmap(history);
+    let mut out = format!(
+        "Orbit · история проверок · {}\n{}\n{}\n{}\n\n",
+        now_chita(),
+        history_stats_line(entries, history),
+        heat_line,
+        network_stats_line(history)
+    );
+    for (when, summary) in history.iter().take(50) {
+        out.push_str(&format!("{when} · {summary}\n"));
+    }
+    let list = incidents(entries, history, monitor_log);
+    if !list.is_empty() {
+        out.push_str("\n");
+        out.push_str(&copy_journal_text(&list, history.len()));
+    }
+    out
+}
+fn lines_for(text: &str, chars_per_line: usize) -> i32 {
+    let n = text.chars().count().max(1);
+    ((n + chars_per_line - 1) / chars_per_line) as i32
+}
+fn detail_height(e: &Entry, stats: &str, limit: &str, chart_label: &str, has_chart: bool) -> i32 {
+    // С запасом: кнопка «Проверить этот сервис» не должна клиппиться
+    // на узком экране и при увеличенном системном шрифте.
+    let mut h = 16
+        + lines_for(&format!("{} · {}", e.status, e.detail), 34) * 20
+        + 8
+        + lines_for(&format!("Лимиты: {limit}"), 42) * 17
+        + 8
+        + lines_for(&e.ping, 42) * 17;
+    if !stats.is_empty() {
+        h += 8 + lines_for(stats, 42) * 17;
+    }
+    if e.host.is_some() {
+        // Подпись графика и, если замеров хватает, сама линия 40px.
+        h += 8 + lines_for(chart_label, 42) * 17;
+        if has_chart {
+            h += 48;
+        }
+        h += 8 + 40;
+    }
+    (h + 24).max(136)
+}
+fn cloudflare_reset_left() -> (u64, u64) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let left = 86_400 - (now % 86_400);
+    (left / 3600, (left % 3600) / 60)
+}
+fn cloudflare_reset_line() -> String {
+    let (h, m) = cloudflare_reset_left();
+    format!("Cloudflare: сброс лимита в 09:00 по Чите, через {h} ч {m:02} мин")
+}
+/// Текст лимита карточки. Остатки без ключей API не отдаёт, поэтому
+/// цифр остатка здесь нет и не выдумывается: только известный лимит,
+/// живой отсчёт сброса Cloudflare и текст из снимка Скифа, если он
+/// опубликовал свежий лимит в живом снимке.
+fn effective_limit(e: &Entry) -> String {
+    if e.id == "cloudflare" {
+        let (h, m) = cloudflare_reset_left();
+        format!("{} · сброс через {h} ч {m:02} мин", e.limit)
+    } else {
+        e.limit.clone()
+    }
+}
+fn limits_line() -> String {
+    let (h, m) = cloudflare_reset_left();
+    format!(
+        "Остатки лимитов без ключей API не отдаёт, а ключи в приложение не кладём — цифр остатка Orbit не выдумывает.\nCloudflare: 10 000 нейронов/день, сброс в 09:00 по Чите, через {h} ч {m:02} мин; при включённой фоновой проверке Orbit напомнит о сбросе.\nGLM и Groq: бесплатные тарифы, остаток виден только с ключом у Скифа.\nЕсли Скиф опубликует свежий текст лимита в живом снимке, карточка покажет его после проверки."
+    )
+}
+fn diag_line(monitor: bool) -> String {
+    let code = platform_network_kind();
+    let net = match code {
+        3 | 4 | 5 => format!(
+            "сеть: {} (российские сервисы могут резаться VPN)",
+            network_label(code)
+        ),
+        0 => "сеть: не определена или нет интернета".into(),
+        _ => format!("сеть: {}", network_label(code)),
+    };
+    format!(
+        "{net}\n{}\nфоновая проверка: {}",
+        cloudflare_reset_line(),
+        if monitor { "вкл, раз в час" } else { "выкл" }
+    )
+}
+fn copy_summary_text(entries: &[Entry]) -> String {
+    let mut out = format!(
+        "Orbit {} · {}\n{}\n",
+        now_chita(),
+        recommendation(entries),
+        summary_line(entries)
+    );
+    for e in entries {
+        let mark = match e.ping_state {
+            1 => "✓",
+            2 => "✗",
+            _ => "·",
+        };
+        out.push_str(&format!("{mark} {} — {} ({})\n", e.name, e.status, e.ping));
+    }
+    out
+}
+
 // ---------------------------------------------------------------- ui glue
-fn refresh_items(ui: &AppWindow, entries: &[Entry]) {
+fn recommendation(entries: &[Entry]) -> String {
+    let free = ["glm", "groq", "cloudflare"];
+    let measured: Vec<&Entry> = entries
+        .iter()
+        .filter(|e| free.contains(&e.id) && e.state == 0 && e.ping_state == 1)
+        .collect();
+    if let Some(best) = measured.iter().min_by_key(|e| e.ping_ms.unwrap_or(u128::MAX)) {
+        return format!(
+            "Сейчас звать: {} · {} мс с твоего телефона",
+            best.name,
+            best.ping_ms.unwrap_or(0)
+        );
+    }
+    let any_measured = entries.iter().any(|e| e.ping_state != 0);
+    let any_ok = entries.iter().any(|e| e.ping_state == 1);
+    if any_measured && !any_ok {
+        return "Не ответил ни один хост: похоже, нет сети или глушилки, а не легли все ИИ".into();
+    }
+    if any_measured {
+        return "Рабочие бесплатные с телефона не ответили — смотри причины на карточках".into();
+    }
+    for id in ["groq", "glm", "cloudflare"] {
+        if let Some(e) = entries.iter().find(|e| e.id == id && e.state == 0) {
+            return format!(
+                "Сейчас по снимку: {}. Нажми «Проверить» для живого выбора",
+                e.name
+            );
+        }
+    }
+    "По снимку рабочие бесплатные недоступны — нажми «Проверить»".into()
+}
+
+fn refresh_items(ui: &AppWindow, entries: &[Entry], history: &[(String, String)], settings: &Settings) {
+    ui.set_diag(diag_line(settings.monitor).into());
+    ui.set_limits(limits_line().into());
+    ui.set_recommendation(recommendation(entries).into());
     ui.set_host_count(entries.iter().filter(|e| e.host.is_some()).count() as i32);
     ui.set_measured(entries.iter().filter(|e| e.ping_state != 0).count() as i32);
     ui.set_reached(entries.iter().filter(|e| e.ping_state == 1).count() as i32);
+    let only_working = ui.get_only_working();
     let items: Vec<AiItem> = entries
         .iter()
-        .map(|e| AiItem {
+        .enumerate()
+        .filter(|(_, e)| !only_working || e.state == 0)
+        .map(|(idx, e)| {
+            let stats = stats_for(e.name, history);
+            let limit = effective_limit(e);
+            let (chart, chart_label) = if e.host.is_some() {
+                chart_for(e.name, history)
+            } else {
+                (String::new(), String::new())
+            };
+            AiItem {
+            idx: idx as i32,
             name: e.name.into(),
             model: e.model.clone().into(),
             status: e.status.clone().into(),
             detail: e.detail.clone().into(),
-            limit: e.limit.into(),
+            limit: limit.clone().into(),
             host: e.host.unwrap_or("").into(),
             ping: e.ping.clone().into(),
             state: e.state,
             ping_state: e.ping_state,
-            icon: {
-                thread_local! { static ICONS:RefCell<std::collections::HashMap<(&'static str,bool),Image>>=RefCell::new(Default::default()); }
-                ICONS.with(|cache|cache.borrow_mut().entry((e.id,e.state==3)).or_insert_with(||pixel_icon(e.icon,e.state==3)).clone())
-            },
+            detail_h: detail_height(e, &stats, &limit, &chart_label, !chart.is_empty()),
+            stats: stats.into(),
+            chart: chart.into(),
+            chart_label: chart_label.into(),
+            }
         })
         .collect();
     ui.set_items(ModelRc::new(Rc::new(VecModel::from(items))));
@@ -693,9 +1422,47 @@ fn measurements(text: &str) -> Option<(i32, i32, &str)> {
     }
     Some((hits, total, timing))
 }
-fn refresh_history(ui: &AppWindow, history: &[(String, String)]) {
+fn refresh_history(
+    ui: &AppWindow,
+    entries: &[Entry],
+    history: &[(String, String)],
+    monitor_log: &str,
+) {
+    let list = incidents(entries, history, monitor_log);
+    ui.set_incidents_stats(incidents_stats_line(&list, history.len()).into());
+    let incident_items: Vec<IncidentItem> = list
+        .iter()
+        .take(20)
+        .map(|incident| IncidentItem {
+            title: incident.title.clone().into(),
+            detail: incident.detail.clone().into(),
+            ongoing: incident.ongoing,
+            h: (44 + lines_for(&incident.detail, 44) * 16).max(76),
+        })
+        .collect();
+    ui.set_incidents(ModelRc::new(Rc::new(VecModel::from(incident_items))));
+    let (cells, heat_line) = heatmap(history);
+    ui.set_heat_line(heat_line.into());
+    let chunk = |range: std::ops::Range<usize>| {
+        ModelRc::new(Rc::new(VecModel::from(
+            cells[range]
+                .iter()
+                .map(|c| HeatCell {
+                    hour: c.hour,
+                    level: c.level,
+                    label: c.label.clone().into(),
+                })
+                .collect::<Vec<_>>(),
+        )))
+    };
+    ui.set_heat_a(chunk(0..8));
+    ui.set_heat_b(chunk(8..16));
+    ui.set_heat_c(chunk(16..24));
+    ui.set_network_stats(network_stats_line(history).into());
+    // На экране последние 50 записей; аналитика и журнал считают все.
     let items: Vec<HistoryItem> = history
         .iter()
+        .take(50)
         .map(|(when, summary)| {
             let (hits, probes, timing) = measurements(summary).unwrap_or((0, 0, ""));
             HistoryItem {
@@ -704,6 +1471,7 @@ fn refresh_history(ui: &AppWindow, history: &[(String, String)]) {
                 hits,
                 probes,
                 timing: timing.into(),
+                h: (52 + lines_for(summary, 46) * 16).max(104),
             }
         })
         .collect();
@@ -711,13 +1479,81 @@ fn refresh_history(ui: &AppWindow, history: &[(String, String)]) {
 }
 
 fn live_check(hosts: Hosts, tx: Sender<Msg>) {
-    fetch_statuses(&tx);
+    let status_tx = tx.clone();
+    let status_thread = std::thread::spawn(move || fetch_statuses(&status_tx));
+    check_hosts(hosts, &tx);
+    let _ = status_thread.join();
+    let _ = tx.send(Msg::Done);
+}
+fn single_check(hosts: Hosts, tx: Sender<Msg>) {
     check_hosts(hosts, &tx);
     let _ = tx.send(Msg::Done);
 }
+/// Halftone-облака макета v3: одна текстура точек, генерируется один раз
+/// при старте (не перерисовывается каждый кадр). Точки 1–2px при шаге 5px
+/// в логических координатах (текстура 2x), непрозрачность не выше 50%,
+/// плотность по шуму, книзу облака растворяются. Живость даёт одна
+/// медленная волна всей текстуры в Slint (±2px, 16s).
+fn halftone_clouds(light: bool) -> Image {
+    let (w, h) = (720u32, 720u32);
+    let mut buf = SharedPixelBuffer::<slint::Rgba8Pixel>::new(w, h);
+    let px = buf.make_mut_slice();
+    let noise = |x: f32, y: f32| -> f32 {
+        let sd = 2.0f32;
+        (x * 0.021 + sd).sin() * (y * 0.017 - sd * 1.3).cos()
+            + ((x + y) * 0.008 + sd * 2.0).sin()
+            + (((x - 180.0).powi(2) + (y - 150.0).powi(2)).sqrt() * 0.012 - sd).cos()
+    };
+    // Логические координаты макета 360x740, текстура в 2 раза плотнее.
+    // Сцена только сверху: в макете точки до 470 из 740 высоты и
+    // растворяются к 500; здесь текстура на верхние 64% экрана,
+    // поэтому граница — 360 логических px, растворение к 380.
+    let mut ly = 4.0f32;
+    let mut row = 0u32;
+    while ly < 360.0 {
+        // Сдвиг нечётных рядов на полшага: сетка не читается таблицей.
+        let mut lx = if row % 2 == 0 { 4.0f32 } else { 6.5f32 };
+        while lx < 360.0 {
+            let fade = (1.0 - ly / 380.0).max(0.0);
+            let d = (noise(lx, ly) - 0.15) * fade;
+            if d > 0.0 {
+                let alpha = if light {
+                    (0.10 + d * 0.18).min(0.42)
+                } else {
+                    (0.12 + d * 0.22).min(0.50)
+                };
+                let r = (d * 1.5).min(2.0) * 1.7; // радиус в пикселях текстуры
+                let (cx, cy) = (lx * 2.0, ly * 2.0);
+                let (x0, x1) = ((cx - r).max(0.0) as u32, ((cx + r) as u32).min(w - 1));
+                let (y0, y1) = ((cy - r).max(0.0) as u32, ((cy + r) as u32).min(h - 1));
+                let v: u8 = if light { 20 } else { 240 };
+                for yy in y0..=y1 {
+                    for xx in x0..=x1 {
+                        let dx = xx as f32 - cx;
+                        let dy = yy as f32 - cy;
+                        if dx * dx + dy * dy <= r * r {
+                            let i = (yy * w + xx) as usize;
+                            let a = (alpha * 255.0) as u8;
+                            if a > px[i].a {
+                                px[i] = slint::Rgba8Pixel { r: v, g: v, b: v, a };
+                            }
+                        }
+                    }
+                }
+            }
+            lx += 5.0;
+        }
+        ly += 5.0;
+        row += 1;
+    }
+    Image::from_rgba8(buf)
+}
+
 fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindow, Rc<Timer>) {
     let ui = AppWindow::new().expect("create window");
     ui.set_app_version(VERSION_NAME.into());
+    ui.set_bg_dark(halftone_clouds(false));
+    ui.set_bg_light(halftone_clouds(true));
     let entries = Rc::new(RefCell::new(initial_entries()));
     let persisted = match &dir {
         Ok(dir) => history::load(&dir.join("history.tsv")),
@@ -730,7 +1566,23 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
         );
     }
     let history = Rc::new(RefCell::new(persisted.unwrap_or_default()));
+    let settings = Rc::new(RefCell::new(match &dir {
+        Ok(dir) => Settings::load(dir),
+        Err(_) => Settings::default(),
+    }));
+    {
+        let st = settings.borrow();
+        ui.set_light(st.light);
+        ui.set_only_working(st.only_working);
+        ui.set_autocheck(st.autocheck);
+        ui.set_monitor(st.monitor);
+        if st.light {
+            platform_set_light(true);
+        }
+    }
     let offer = Rc::new(RefCell::new(None::<channel::Release>));
+    // Путь уже скачанного APK: повторное нажатие ставит его без скачивания.
+    let ready = Rc::new(RefCell::new(None::<String>));
     ui.set_update_enabled(configured_channel().is_some());
     ui.set_update_status(
         if configured_channel().is_some() {
@@ -745,16 +1597,22 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
     let rx_update: Rc<RefCell<Option<Receiver<Msg>>>> = Rc::new(RefCell::new(None));
     let total = Rc::new(Cell::new(0usize));
     let done = Rc::new(Cell::new(0usize));
+    let check_network = Rc::new(Cell::new(0i32));
 
-    refresh_items(&ui, &entries.borrow());
-    refresh_history(&ui, &history.borrow());
+    let monitor_log = Rc::new(platform_monitor_log());
+    refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
+    refresh_history(&ui, &entries.borrow(), &history.borrow(), &monitor_log);
+    ui.set_history_stats(
+        history_stats_line(&entries.borrow(), &history.borrow()).into(),
+    );
     ui.set_updated(
         format!(
-            "Встроенный снимок от {SNAPSHOT_DATE}. Это не текущее состояние аккаунтов. Проверка TCP с телефона показывает только доступность хоста, а не работу модели."
+            "Снимок от {SNAPSHOT_DATE}; при проверке подтянется живой снимок от Скифа из Drive. Проверка TCP с телефона показывает доступность хоста и причину отказа, но не работу модели."
         )
         .into(),
     );
 
+    let dir_path: Option<PathBuf> = dir.as_ref().ok().cloned();
     // Опрос канала результатов в UI-потоке.
     let poll = Rc::new(Timer::default());
     {
@@ -766,7 +1624,11 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
         let total = total.clone();
         let done = done.clone();
         let weak_poll = Rc::downgrade(&poll);
+        let check_network = check_network.clone();
         let offer = offer.clone();
+        let ready = ready.clone();
+        let settings = settings.clone();
+        let monitor_log = monitor_log.clone();
         poll.start(TimerMode::Repeated, Duration::from_millis(120), move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut finished = false;
@@ -779,15 +1641,29 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                         ui.set_update_label("Скачать и установить".into());
                         ui.set_update_status(format!("версия {}", release.name).into());
                         *offer.borrow_mut() = Some(release);
+                        *ready.borrow_mut() = None;
                         ui.set_updating(false);
                     }
                     Ok(Msg::UpdateStatus(text)) => {
                         ui.set_update_status(text.into());
                         ui.set_updating(false);
                     }
-                    Ok(Msg::UpdateReady(path)) => {
+                    Ok(Msg::DownloadFailed(release, error)) => {
+                        ui.set_update_label("Скачать и установить".into());
+                        ui.set_update_status(
+                            format!("не скачалось: {error}. Нажми ещё раз").into(),
+                        );
+                        *offer.borrow_mut() = Some(release);
+                        ui.set_updating(false);
+                    }
+                    Ok(Msg::UpdateReady(release, path)) => {
+                        // Сохраняем offer и путь: если Android сначала попросит
+                        // разрешение, повторное нажатие поставит этот же файл.
+                        *offer.borrow_mut() = Some(release);
+                        *ready.borrow_mut() = Some(path.clone());
+                        ui.set_update_label("Установить обновление".into());
                         let status = install_update(&path)
-                            .map(|_| "передано установщику Android".to_owned())
+                            .map(|_| INSTALL_HINT.to_owned())
                             .unwrap_or_else(|e| e);
                         ui.set_update_status(status.into());
                         ui.set_updating(false);
@@ -839,6 +1715,7 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                             status,
                             detail,
                             state,
+                            limit,
                         } => {
                             let mut list = entries.borrow_mut();
                             if let Some(e) = list.iter_mut().find(|e| e.id == id) {
@@ -847,12 +1724,15 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                                 if !detail.is_empty() {
                                     e.detail = detail;
                                 }
+                                if let Some(limit) = limit {
+                                    e.limit = limit;
+                                }
                                 e.state = state;
                             }
                         }
                         Msg::Updated(text) => ui.set_updated(text.into()),
                         Msg::Done => finished = true,
-                        Msg::Offer(_) | Msg::UpdateStatus(_) | Msg::UpdateReady(_) => {}
+                        Msg::Offer(_) | Msg::UpdateStatus(_) | Msg::DownloadFailed(..) | Msg::UpdateReady(..) => {}
                     }
                 }
             }
@@ -860,7 +1740,7 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                 ui.set_progress(done.get() as f32 / total.get() as f32);
             }
             if changed {
-                refresh_items(&ui, &entries.borrow());
+                refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
             }
             if interrupted || (finished && done.get() != total.get()) {
                 ui.set_checking(false);
@@ -883,17 +1763,48 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                 } else {
                     format!("{} мс", ms.iter().sum::<u128>() / ms.len() as u128)
                 };
+                let details: Vec<String> = list
+                    .iter()
+                    .filter(|e| e.host.is_some())
+                    .map(|e| match (e.ping_state, e.ping_ms) {
+                        (1, Some(ms)) => format!("{} {ms} мс", e.name),
+                        (1, None) => format!("{} ✓", e.name),
+                        _ => format!("{} ✗ ({})", e.name, short_cause(&e.ping)),
+                    })
+                    .collect();
                 let summary = format!(
-                    "{} · хосты отвечают {}/{} · среднее время TCP {}",
+                    "сеть: {} · {} · хосты отвечают {}/{} · среднее время TCP {} · {}",
+                    network_label(check_network.get()),
                     summary_line(&list),
                     reachable,
                     pinged,
-                    avg
+                    avg,
+                    details.join(", ")
                 );
+                let widget_ok = list
+                    .iter()
+                    .filter(|e| ["glm", "groq", "cloudflare"].contains(&e.id) && e.ping_state == 1)
+                    .count();
+                let widget_summary = list
+                    .iter()
+                    .filter(|e| ["glm", "groq", "cloudflare"].contains(&e.id))
+                    .map(|e| {
+                        format!(
+                            "{} {}",
+                            e.name.split(' ').next().unwrap_or(e.name),
+                            if e.ping_state == 1 { "✓" } else { "✗" }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ");
                 drop(list);
+                if total.get() <= 1 {
+                    // Проверка одного сервиса в историю не пишется.
+                    return;
+                }
                 let mut hist = history.borrow_mut();
                 hist.insert(0, (now_chita(), summary));
-                hist.truncate(50);
+                hist.truncate(history::MAX_ROWS);
                 if storage_ok {
                     match dir
                         .as_ref()
@@ -905,7 +1816,14 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                             .set_history_error(format!("Не удалось сохранить историю: {e}").into()),
                     }
                 }
-                refresh_history(&ui, &hist);
+                drop(hist);
+                // Виджет показывает и ручную проверку, а не только фоновую.
+                platform_record_check(&widget_summary, widget_ok as i32, 3);
+                refresh_history(&ui, &entries.borrow(), &history.borrow(), &monitor_log);
+                ui.set_history_stats(
+                    history_stats_line(&entries.borrow(), &history.borrow()).into(),
+                );
+                refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
             }
         });
     }
@@ -914,10 +1832,13 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
     {
         let ui_weak = ui.as_weak();
         let entries = entries.clone();
+        let history = history.clone();
+        let settings = settings.clone();
         let rx = rx.clone();
         let poll = poll.clone();
         let total = total.clone();
         let done = done.clone();
+        let check_network = check_network.clone();
         ui.on_check_all(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             if ui.get_checking() {
@@ -942,7 +1863,9 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                 }
                 hosts
             };
-            refresh_items(&ui, &entries.borrow());
+            check_network.set(platform_network_kind());
+            refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
+            ui.set_single(false);
             ui.set_checking(true);
             ui.set_progress(0.0);
             total.set(hosts.len());
@@ -965,6 +1888,153 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
 
     {
         let ui_weak = ui.as_weak();
+        let entries = entries.clone();
+        let history = history.clone();
+        let settings = settings.clone();
+        let dir = dir_path.clone();
+        ui.on_toggle_filter(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_only_working(!ui.get_only_working());
+            ui.set_opened_index(-1);
+            settings.borrow_mut().only_working = ui.get_only_working();
+            if let Some(dir) = &dir {
+                settings.borrow().save(dir);
+            }
+            refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
+        });
+    }
+    // Тема, автопроверка, фоновая проверка, копирование сводки.
+    {
+        let ui_weak = ui.as_weak();
+        let settings = settings.clone();
+        let dir = dir_path.clone();
+        ui.on_toggle_theme(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let light = !ui.get_light();
+            ui.set_light(light);
+            platform_set_light(light);
+            settings.borrow_mut().light = light;
+            if let Some(dir) = &dir {
+                settings.borrow().save(dir);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let settings = settings.clone();
+        let dir = dir_path.clone();
+        ui.on_toggle_autocheck(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let on = !ui.get_autocheck();
+            ui.set_autocheck(on);
+            settings.borrow_mut().autocheck = on;
+            if let Some(dir) = &dir {
+                settings.borrow().save(dir);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let entries = entries.clone();
+        let history = history.clone();
+        let settings = settings.clone();
+        let dir = dir_path.clone();
+        ui.on_toggle_monitor(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let on = !ui.get_monitor();
+            ui.set_monitor(on);
+            platform_set_monitor(on);
+            settings.borrow_mut().monitor = on;
+            if let Some(dir) = &dir {
+                settings.borrow().save(dir);
+            }
+            refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let entries = entries.clone();
+        ui.on_copy_summary(move || {
+            let Some(_ui) = ui_weak.upgrade() else { return };
+            platform_copy(&copy_summary_text(&entries.borrow()));
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let entries = entries.clone();
+        let history = history.clone();
+        let monitor_log = monitor_log.clone();
+        ui.on_copy_journal(move || {
+            let Some(_ui) = ui_weak.upgrade() else { return };
+            let list = incidents(&entries.borrow(), &history.borrow(), &monitor_log);
+            platform_copy(&copy_journal_text(&list, history.borrow().len()));
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let entries = entries.clone();
+        let history = history.clone();
+        let monitor_log = monitor_log.clone();
+        ui.on_copy_history(move || {
+            let Some(_ui) = ui_weak.upgrade() else { return };
+            platform_copy(&copy_history_text(
+                &entries.borrow(),
+                &history.borrow(),
+                &monitor_log,
+            ));
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let entries = entries.clone();
+        let history = history.clone();
+        let settings = settings.clone();
+        let rx = rx.clone();
+        let poll = poll.clone();
+        let total = total.clone();
+        let done = done.clone();
+        ui.on_check_one(move |idx| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            if ui.get_checking() || idx < 0 {
+                return;
+            }
+            let hosts: Vec<(usize, &'static str)> = {
+                let mut list = entries.borrow_mut();
+                match list.get_mut(idx as usize) {
+                    Some(e) => match e.host {
+                        Some(h) => {
+                            e.ping = format!("пинг: проверяю… · {h}");
+                            e.ping_state = 0;
+                            e.ping_ms = None;
+                            vec![(idx as usize, h)]
+                        }
+                        None => return,
+                    },
+                    None => return,
+                }
+            };
+            refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
+            ui.set_single(true);
+            ui.set_checking(true);
+            ui.set_progress(0.0);
+            total.set(hosts.len());
+            done.set(0);
+            let (tx, receiver) = channel::<Msg>();
+            *rx.borrow_mut() = Some(receiver);
+            poll.restart();
+            if std::thread::Builder::new()
+                .name("orbit-check-one".into())
+                .spawn(move || single_check(hosts, tx))
+                .is_err()
+            {
+                *rx.borrow_mut() = None;
+                ui.set_checking(false);
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
         let rx_update = rx_update.clone();
         let poll = poll.clone();
         ui.on_check_update(move || {
@@ -972,6 +2042,18 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
             if ui.get_updating() || !ui.get_update_enabled() {
                 return;
             }
+            // Уже скачанный APK на месте (например, вернулись из настроек
+            // разрешения): ставим сразу, без проверки и скачивания заново.
+            if ready_to_install(ready.borrow().as_deref()) {
+                let path = ready.borrow().clone().unwrap();
+                ui.set_update_label("Установить обновление".into());
+                let status = install_update(&path)
+                    .map(|_| INSTALL_HINT.to_owned())
+                    .unwrap_or_else(|e| e);
+                ui.set_update_status(status.into());
+                return;
+            }
+            *ready.borrow_mut() = None;
             ui.set_updating(true);
             let selected = offer.borrow_mut().take();
             ui.set_update_label("Проверить обновление".into());
@@ -990,10 +2072,11 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                 .name("orbit-update".into())
                 .spawn(move || {
                     let result = match selected {
-                        Some(release) => download_update(release),
-                        None => check_update(),
+                        Some(release) => download_update(release.clone())
+                            .map_err(|e| Msg::DownloadFailed(release, e)),
+                        None => check_update().map_err(Msg::UpdateStatus),
                     };
-                    let _ = tx.send(result.unwrap_or_else(Msg::UpdateStatus));
+                    let _ = tx.send(result.unwrap_or_else(|m| m));
                 })
                 .is_err()
             {
@@ -1004,6 +2087,9 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
         });
     }
 
+    if settings.borrow().autocheck {
+        ui.invoke_check_all();
+    }
     (ui, poll)
 }
 pub fn run() {
@@ -1027,6 +2113,98 @@ fn install_update(path: &str) -> Result<(), String> {
 fn install_update(_path: &str) -> Result<(), String> {
     Err("установка доступна только на Android".into())
 }
+
+#[cfg(target_os = "android")]
+fn platform_copy(text: &str) {
+    ACTIVITY.with(|slot| {
+        if let Some(app) = slot.borrow().as_ref() {
+            let _ = unsafe {
+                jni_bridge::copy_text(app.vm_as_ptr().cast(), app.activity_as_ptr().cast(), text)
+            };
+        }
+    });
+}
+#[cfg(not(target_os = "android"))]
+fn platform_copy(_text: &str) {}
+
+#[cfg(target_os = "android")]
+fn platform_set_light(light: bool) {
+    ACTIVITY.with(|slot| {
+        if let Some(app) = slot.borrow().as_ref() {
+            let _ = unsafe {
+                jni_bridge::set_light_status_bar(
+                    app.vm_as_ptr().cast(),
+                    app.activity_as_ptr().cast(),
+                    light,
+                )
+            };
+        }
+    });
+}
+#[cfg(not(target_os = "android"))]
+fn platform_set_light(_light: bool) {}
+
+#[cfg(target_os = "android")]
+fn platform_set_monitor(enabled: bool) {
+    ACTIVITY.with(|slot| {
+        if let Some(app) = slot.borrow().as_ref() {
+            let _ = unsafe {
+                jni_bridge::set_monitor(
+                    app.vm_as_ptr().cast(),
+                    app.activity_as_ptr().cast(),
+                    enabled,
+                )
+            };
+        }
+    });
+}
+#[cfg(not(target_os = "android"))]
+fn platform_set_monitor(_enabled: bool) {}
+
+#[cfg(target_os = "android")]
+fn platform_network_kind() -> i32 {
+    ACTIVITY.with(|slot| match slot.borrow().as_ref() {
+        Some(app) => unsafe {
+            jni_bridge::network_kind(app.vm_as_ptr().cast(), app.activity_as_ptr().cast())
+        },
+        None => 0,
+    })
+}
+#[cfg(not(target_os = "android"))]
+fn platform_network_kind() -> i32 {
+    0
+}
+#[cfg(target_os = "android")]
+fn platform_monitor_log() -> String {
+    ACTIVITY.with(|slot| match slot.borrow().as_ref() {
+        Some(app) => unsafe {
+            jni_bridge::monitor_log(app.vm_as_ptr().cast(), app.activity_as_ptr().cast())
+        },
+        None => String::new(),
+    })
+}
+#[cfg(not(target_os = "android"))]
+fn platform_monitor_log() -> String {
+    String::new()
+}
+#[cfg(target_os = "android")]
+fn platform_record_check(summary: &str, ok: i32, total: i32) {
+    ACTIVITY.with(|slot| {
+        if let Some(app) = slot.borrow().as_ref() {
+            let _ = unsafe {
+                jni_bridge::record_check(
+                    app.vm_as_ptr().cast(),
+                    app.activity_as_ptr().cast(),
+                    summary,
+                    ok,
+                    total,
+                )
+            };
+        }
+    });
+}
+#[cfg(not(target_os = "android"))]
+fn platform_record_check(_summary: &str, _ok: i32, _total: i32) {}
 #[cfg(target_os = "android")]
 fn android_log(msg: &str) {
     use std::ffi::CString;
@@ -1074,6 +2252,20 @@ mod tests {
     use super::*;
     use slint::Model;
     #[test]
+    fn downloaded_update_reinstalls_without_redownload() {
+        // После выдачи разрешения повторное нажатие ставит тот же файл;
+        // если установщик файл уже забрал, готового пути нет.
+        assert!(!ready_to_install(None));
+        assert!(!ready_to_install(Some("/nonexistent/shtab-update.apk")));
+        let dir = std::env::temp_dir().join(format!("orbit-ready-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let apk = dir.join("shtab-update.apk");
+        std::fs::write(&apk, b"PK\x03\x04").unwrap();
+        assert!(ready_to_install(apk.to_str()));
+        assert!(!ready_to_install(dir.to_str())); // каталог — не файл
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
     fn exact_snapshot_and_invalid_feeds() {
         let snapshot = include_bytes!("../status-snapshot.json");
         assert!(parse_feed(snapshot).is_some());
@@ -1109,6 +2301,131 @@ mod tests {
         );
         std::thread::sleep(Duration::from_millis(110));
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let dir = std::env::temp_dir().join(format!("orbit-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!Settings::load(&dir).light);
+        Settings { light: true, only_working: true, autocheck: false, monitor: true }.save(&dir);
+        let loaded = Settings::load(&dir);
+        assert!(loaded.light && loaded.only_working && !loaded.autocheck && loaded.monitor);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn analytics_from_history_names() {
+        let history = vec![
+            ("d2".into(), "работают 4 · хосты отвечают 1/2 · среднее время TCP 50 мс · GLM · Zhipu 40 мс, Groq ✗".into()),
+            ("d1".into(), "работают 4 · хосты отвечают 2/2 · среднее время TCP 60 мс · GLM · Zhipu 60 мс, Groq 60 мс".into()),
+        ];
+        assert_eq!(stats_for("GLM · Zhipu", &history), "в истории: отвечал 2/2 · средний пинг 50 мс");
+        assert_eq!(stats_for("Groq", &history), "в истории: отвечал 1/2 · средний пинг 60 мс");
+        assert_eq!(stats_for("Скиф", &history), "");
+        let line = history_stats_line(&initial_entries(), &history);
+        assert!(line.contains("GLM 2/2") && line.contains("Groq 1/2"), "{line}");
+    }
+    #[test]
+    fn https_decoration_keeps_tcp_truth() {
+        fn code(_: &str) -> Option<u16> { Some(404) }
+        fn silent(_: &str) -> Option<u16> { None }
+        let ok = ("✓ отвечает · 12 мс · h:443".into(), true, Some(12));
+        assert!(decorate_https("h", ok.clone(), code).0.contains("HTTPS отвечает (код 404)"));
+        let silent_result = decorate_https("h", ok, silent);
+        assert!(silent_result.1 && silent_result.0.contains("HTTPS не подтвердился"));
+        let fail = ("✗ таймаут".into(), false, None);
+        assert_eq!(decorate_https("h", fail.clone(), code), fail);
+    }
+    #[test]
+    fn recommendation_follows_snapshot_state() {
+        let mut entries = initial_entries();
+        assert!(recommendation(&entries).contains("Groq"));
+        for e in entries.iter_mut() {
+            if e.id == "groq" { e.state = 2; }
+        }
+        assert!(recommendation(&entries).contains("GLM"));
+        for e in entries.iter_mut() {
+            if ["glm", "groq", "cloudflare"].contains(&e.id) { e.state = 2; }
+        }
+        assert!(recommendation(&entries).contains("недоступны"));
+    }
+    #[test]
+    fn copy_summary_and_detail_height() {
+        let entries = initial_entries();
+        let text = copy_summary_text(&entries);
+        assert!(text.contains("Orbit") && text.contains("GLM · Zhipu"));
+        let cloudflare = entries.iter().find(|e| e.id == "cloudflare").unwrap();
+        assert!(detail_height(cloudflare, "в истории: отвечал 2/2", &effective_limit(cloudflare), "пинг", true) >= 208);
+    }
+
+    #[test]
+    fn chart_and_incidents_from_history() {
+        // Новейшая запись первой, как в файле истории.
+        let history = vec![
+            ("23.12.2026 12:00".into(), "работают 4 · хосты отвечают 1/2 · среднее время TCP 90 мс · GLM · Zhipu 90 мс, Groq ✗ (таймаут)".into()),
+            ("23.12.2026 11:00".into(), "работают 4 · хосты отвечают 0/8 · среднее время TCP — · GLM · Zhipu ✗ (DNS не ответил), Groq ✗ (DNS не ответил)".into()),
+            ("23.12.2026 10:00".into(), "работают 4 · хосты отвечают 1/2 · среднее время TCP 40 мс · GLM · Zhipu 40 мс, Groq ✗".into()),
+            ("23.12.2026 09:00".into(), "работают 4 · хосты отвечают 2/2 · среднее время TCP 50 мс · GLM · Zhipu 60 мс, Groq 40 мс".into()),
+        ];
+        let (commands, label) = chart_for("GLM · Zhipu", &history);
+        assert!(commands.starts_with('M') && commands.contains('L'), "{commands}");
+        assert!(label.contains("мин 40") && label.contains("макс 90"), "{label}");
+        let (empty_commands, empty_label) = chart_for("Groq", &history[..1]);
+        assert!(empty_commands.is_empty() && empty_label.contains("успешных замеров нет"));
+        let list = incidents(&initial_entries(), &history, "");
+        // Сеть в 11:00 — один инцидент, а не падения GLM и Groq;
+        // Groq не отвечает с 10:00 и по последней проверке.
+        assert!(list.iter().any(|i| i.title == "Сеть на телефоне" && !i.ongoing));
+        let groq = list.iter().find(|i| i.title == "Groq").unwrap();
+        assert!(groq.ongoing && groq.detail.contains("10:00"), "{}", groq.detail);
+        assert!(!list.iter().any(|i| i.title == "GLM · Zhipu"));
+        // Фоновая проверка: пара падение/восстановление из лога.
+        let log = "23.12.2026 07:00\tGLM · Zhipu\t0\n23.12.2026 08:30\tGLM · Zhipu\t1\n";
+        let with_monitor = incidents(&initial_entries(), &history, log);
+        let glm = with_monitor.iter().find(|i| i.title == "GLM · Zhipu").unwrap();
+        assert!(glm.detail.contains("фоновая проверка") && glm.detail.contains("1 ч 30 мин"), "{}", glm.detail);
+        assert_eq!(parse_when("23.12.2026 12:00").unwrap() - parse_when("23.12.2026 09:30").unwrap(), 150);
+        assert_eq!(short_cause("✗ таймаут — сеть слабая"), "таймаут");
+    }
+    #[test]
+    fn heatmap_networks_and_incident_stats() {
+        let history = vec![
+            ("23.12.2026 21:00".into(), "сеть: мобильная · работают 4 · хосты отвечают 0/8 · среднее время TCP — · GLM · Zhipu ✗ (DNS не ответил), Groq ✗ (DNS не ответил)".into()),
+            ("23.12.2026 09:00".into(), "сеть: Wi-Fi · работают 4 · хосты отвечают 8/8 · среднее время TCP 50 мс · GLM · Zhipu 40 мс, Groq 60 мс".into()),
+            ("22.12.2026 09:30".into(), "работают 4 · хосты отвечают 7/8 · среднее время TCP 80 мс · GLM · Zhipu 80 мс, Groq ✗ (таймаут)".into()),
+        ];
+        let (cells, line) = heatmap(&history);
+        assert_eq!(cells.len(), 24);
+        assert_eq!(cells[9].level, 3);
+        assert_eq!(cells[21].level, 1);
+        assert_eq!(cells[3].level, 0);
+        assert!(line.contains("09:00") && line.contains("21:00"), "{line}");
+        let nets = network_stats_line(&history);
+        assert!(nets.contains("Wi-Fi: проверок 1 · отвечали 100%"), "{nets}");
+        assert!(nets.contains("мобильная: проверок 1 · отвечали 0%"), "{nets}");
+        assert!(nets.contains("не записана"), "{nets}");
+        assert_eq!(summary_network(&history[0].1), "мобильная");
+        assert_eq!(network_label(5), "VPN поверх мобильной");
+        let export = copy_history_text(&initial_entries(), &history, "");
+        assert!(export.contains("история проверок") && export.contains("Сравнение сетей"));
+        // Журнал: сеть в 21:00 — инцидент сети, Groq закрыт восстановлением? нет:
+        // записи идут новейшей первой, переходы считаются от старых к новым.
+        let list = incidents(&initial_entries(), &history, "");
+        let stats = incidents_stats_line(&list, history.len());
+        assert!(stats.contains("инцидентов"), "{stats}");
+    }
+    #[test]
+    fn snapshot_limit_is_optional_and_validated() {
+        let snapshot = include_bytes!("../status-snapshot.json");
+        let mut doc: serde_json::Value = serde_json::from_slice(snapshot).unwrap();
+        doc["items"][1]["limit"] = serde_json::json!("остаток по снимку Скифа");
+        assert!(parse_feed(&serde_json::to_vec(&doc).unwrap()).is_some());
+        doc["items"][1]["limit"] = serde_json::json!("x".repeat(300));
+        assert!(parse_feed(&serde_json::to_vec(&doc).unwrap()).is_none());
+        let cloudflare = initial_entries().into_iter().find(|e| e.id == "cloudflare").unwrap();
+        assert!(effective_limit(&cloudflare).contains("сброс через"));
+        assert!(limits_line().contains("не выдумывает"));
     }
     #[test]
     fn offline_ui_check_history_and_reopen() {
@@ -1146,6 +2463,11 @@ mod tests {
             tx.send(Msg::Done).unwrap();
         }
         let (ui, poll) = make_ui(local, Ok(dir.clone()));
+        assert_eq!(ui.get_items().row_count(), 11);
+        assert!(ui.get_recommendation().contains("Groq"));
+        ui.invoke_toggle_filter();
+        assert_eq!(ui.get_items().row_count(), 4);
+        ui.invoke_toggle_filter();
         assert_eq!(ui.get_items().row_count(), 11);
         assert_eq!(ui.get_history().row_count(), 0);
         assert!(!poll.running());
@@ -1186,6 +2508,12 @@ mod tests {
             .unwrap()
             .summary
             .contains("8/8"));
+        assert!(ui
+            .get_history()
+            .row_data(0)
+            .unwrap()
+            .summary
+            .contains("GLM · Zhipu 12 мс"));
         assert_eq!(ui.get_progress(), 1.0);
         assert_eq!(ui.get_measured(), 8);
         assert_eq!(ui.get_reached(), 8);
@@ -1201,4 +2529,26 @@ mod tests {
         assert!(reopened.get_history_error().is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+/// Skia внутри Slint собрана более новым libc++, чем в NDK r27, и тянет
+/// символ std::__ndk1::__hash_memory, которого нет в libc++_shared из NDK r27:
+/// без него UnsatisfiedLinkError до android_main. Свой детерминированный хэш
+/// под тем же именем (проверено на устройстве в Shtab 1.0.1+).
+#[cfg(target_os = "android")]
+#[export_name = "_ZNSt6__ndk113__hash_memoryEPKvm"]
+pub extern "C" fn hash_memory_shim(ptr: *const u8, len: usize) -> usize {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    if !ptr.is_null() {
+        for i in 0..len {
+            hash ^= unsafe { *ptr.add(i) } as u64;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    hash ^= hash >> 30;
+    hash = hash.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    hash ^= hash >> 27;
+    hash = hash.wrapping_mul(0x94d0_49bb_1331_11eb);
+    hash ^= hash >> 31;
+    hash as usize
 }

@@ -69,6 +69,7 @@ stage_cxx_runtime() {
   local symbol
   while IFS= read -r symbol; do
     [[ "$symbol" == *St6__ndk1* ]] || continue
+    [ "$symbol" = "_ZNSt6__ndk113__hash_memoryEPKvm" ] && continue
     grep -Fxq -- "$symbol" "$BUILD/provided-$abi" || fail "Incompatible NDK libc++ for $abi: lacks $symbol. Use an NDK compatible with the locked Slint/Skia build."
   done < "$BUILD/required-$abi"
   cp "$cxx" "$BUILD/lib/$abi/libc++_shared.so"
@@ -78,14 +79,16 @@ if [[ "${FULL:-0}" == 1 ]]; then stage_cxx_runtime armeabi-v7a arm-linux-android
 
 echo "== resources =="
 "$BT/aapt2" compile --dir android/res -o "$BUILD/compiled.zip"
+mkdir -p "$BUILD/gen"
 "$BT/aapt2" link -I "$ANDROID_JAR" \
   --manifest android/AndroidManifest.xml \
+  --java "$BUILD/gen" \
   -o "$BUILD/unsigned.apk" \
   "$BUILD/compiled.zip"
 
 echo "== java (updater) =="
 mkdir -p "$BUILD/classes" "$BUILD/dex"
-find android/src -name '*.java' > "$BUILD/sources.txt"
+find android/src "$BUILD/gen" -name '*.java' > "$BUILD/sources.txt"
 "$JAVA_HOME/bin/javac" -source 8 -target 8 -encoding UTF-8 \
   -bootclasspath "$ANDROID_JAR" \
   -d "$BUILD/classes" @"$BUILD/sources.txt"

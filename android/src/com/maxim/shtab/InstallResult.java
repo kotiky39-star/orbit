@@ -4,6 +4,11 @@ package com.maxim.shtab;
 final class InstallResult {
     private InstallResult() {}
 
+    /** Data URI экрана разрешения установки для своего пакета: package:<package>. */
+    static String unknownSourcesUri(String packageName) {
+        return "package:" + packageName;
+    }
+
     // Signature and platform compatibility enforcement remain with Android.
     static boolean isNewerSelf(String currentPackage, long currentVersion,
                                String candidatePackage, long candidateVersion) {

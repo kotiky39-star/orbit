@@ -1,6 +1,6 @@
 [package]
 name = "shtab"
-version = "1.1.2"
+version = "1.7.1"
 edition = "2021"
 
 [lib]

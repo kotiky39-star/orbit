@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
 
-pub const MAX_ROWS: usize = 50;
+pub const MAX_ROWS: usize = 200;
 const MAX_FILE: u64 = 128 * 1024;
 type Row = (String, String);
 
@@ -115,11 +115,11 @@ mod tests {
     #[test]
     fn storage_round_trips_cyrillic_and_caps_rows() {
         let d = Dir::new();
-        let rows = (0..60)
+        let rows = (0..210)
             .map(|i| (i.to_string(), "Чита: готово".to_string()))
             .collect::<Vec<_>>();
         save(&d.path(), &rows).unwrap();
-        assert_eq!(load(&d.path()).unwrap(), rows[..50]);
+        assert_eq!(load(&d.path()).unwrap(), rows[..200]);
     }
     #[test]
     fn failed_save_preserves_previous_data() {

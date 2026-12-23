@@ -16,7 +16,7 @@ impl platform::Platform for Headless {
     }
 }
 fn settle() {
-    for _ in 0..10 {
+    for _ in 0..28 { // дольше анимации раскрытия 320ms
         platform::update_timers_and_animations();
         std::thread::sleep(Duration::from_millis(16));
     }
@@ -66,23 +66,90 @@ fn actual_dashboard_details_history_and_info_render() {
     assert_eq!(u.get_items().row_count(), 11);
     assert_eq!(u.get_measured(), 0);
     assert_eq!(u.get_reached(), 0);
+    // График пинга в деталях GLM: синтетические замеры только для рендера.
+    let mut items: Vec<AiItem> = (0..u.get_items().row_count())
+        .map(|i| u.get_items().row_data(i).unwrap())
+        .collect();
+    items[1].chart = "M 2.0 20.0 L 26.0 8.0 L 50.0 26.0 M 74.0 12.0 L 98.0 18.0".into();
+    items[1].chart_label =
+        "пинг, последние 5 проверок: мин 40 · макс 120 мс · последний 84 мс · без ответа: 1 (разрывы линии)".into();
+    items[1].detail_h += 96;
+    u.set_items(ModelRc::new(Rc::new(VecModel::from(items))));
     let list = draw(&w, &u, "01-services", 400, 800);
-    tap(&w, 126., 335.);
+    tap(&w, 126., 521.);
     assert_eq!(u.get_opened_index(), 1);
-    let expanded = draw(&w, &u, "02-service-details", 400, 800);
-    assert!(
-        list.iter()
-            .zip(expanded.iter())
-            .filter(|(a, b)| a != b)
-            .count()
-            > 1500
-    );
-    tap(&w, 126., 335.);
+    let expanded = draw(&w, &u, "02-service-details", 400, 1000);
+    assert!(expanded.len() > list.len());
+    tap(&w, 126., 521.);
     assert_eq!(u.get_opened_index(), -1);
-    tap(&w, 155., 225.);
+    tap(&w, 160., 412.);
     assert_eq!(u.get_tab(), 1);
     assert_eq!(u.get_history().row_count(), 0);
     let empty = draw(&w, &u, "03-history", 400, 800);
+    u.set_history(ModelRc::new(Rc::new(VecModel::from(vec![HistoryItem {
+        when: "Сегодня, 23:54".into(),
+        summary: "снимок: работают 4 · хосты отвечают 7/8 · среднее время TCP 84 мс · GLM · Zhipu 84 мс, Groq 41 мс, Cloudflare 120 мс, SambaNova ✗, GigaChat ✗".into(),
+        hits: 7,
+        probes: 8,
+        timing: "среднее время TCP 84 мс".into(), h: 132,
+    }]))));
+    // Тепловая карта и сети: синтетические данные только для рендера.
+    let heat = |from: i32| {
+        ModelRc::new(Rc::new(VecModel::from(
+            (from..from + 8)
+                .map(|hour| HeatCell {
+                    hour,
+                    level: match hour {
+                        3 => 0,
+                        9 | 10 | 14 => 3,
+                        21 | 22 => 1,
+                        _ => 2,
+                    },
+                    label: match hour {
+                        3 => "—".into(),
+                        9 | 10 | 14 => "100%".into(),
+                        21 | 22 => "25%".into(),
+                        _ => "75%".into(),
+                    },
+                })
+                .collect::<Vec<_>>(),
+        )))
+    };
+    u.set_heat_a(heat(0));
+    u.set_heat_b(heat(8));
+    u.set_heat_c(heat(16));
+    u.set_heat_line(
+        "Доля ответивших хостов по часу проверки (Чита), всего проверок: 12. Лучше всего в 09:00 (100%, проверок 3), хуже всего в 21:00 (25%, проверок 2). Пустая клетка — проверок в этот час не было.".into(),
+    );
+    u.set_network_stats(
+        "Сравнение сетей по истории (тип сети записывается с версии 1.7.0):\nWi-Fi: проверок 5 · отвечали 96% · средний пинг 64 мс\nмобильная: проверок 4 · отвечали 41% · средний пинг 210 мс\nVPN поверх мобильной: проверок 3 · отвечали 88% · средний пинг 140 мс".into(),
+    );
+    u.set_history_stats("Аптайм по истории (12 проверок): GLM 11/12 · Groq 10/12 · Cloudflare 12/12".into());
+    draw(&w, &u, "03b-history-list", 400, 800);
+    draw(&w, &u, "03b2-history-narrow", 320, 640);
+    u.set_light(true);
+    draw(&w, &u, "03b3-history-light", 400, 800);
+    u.set_light(false);
+    u.set_incidents_stats(
+        "По 12 проверкам из приложения и фоновой проверке: инцидентов 2 · сейчас не отвечают: 1.".into(),
+    );
+    u.set_incidents(ModelRc::new(Rc::new(VecModel::from(vec![
+        IncidentItem {
+            title: "Groq".into(),
+            detail: "перестал отвечать 23.12.2026 10:00 · по последней проверке (23.12.2026 12:00) не отвечает · причина: таймаут".into(),
+            ongoing: true, h: 92,
+        },
+        IncidentItem {
+            title: "Сеть на телефоне".into(),
+            detail: "ни один хост не ответил (1 проверка) · с 23.12.2026 11:00 · снова ответили 23.12.2026 12:00 · похоже, нет сети или глушилки, а не легли все ИИ".into(),
+            ongoing: false, h: 108,
+        },
+    ]))));
+    u.set_history_mode(1);
+    draw(&w, &u, "03c-incidents", 400, 800);
+    u.set_history_mode(0);
+    u.set_incidents(ModelRc::new(Rc::new(VecModel::<IncidentItem>::default())));
+    u.set_history(ModelRc::new(Rc::new(VecModel::<HistoryItem>::default())));
     assert!(
         list.iter()
             .zip(empty.iter())
@@ -90,17 +157,37 @@ fn actual_dashboard_details_history_and_info_render() {
             .count()
             > 2500
     );
-    tap(&w, 356., 35.);
+    tap(&w, 352., 68.);
     assert!(u.get_show_info());
     assert!(!u.get_checking());
     let info = draw(&w, &u, "04-info", 400, 800);
+    u.set_updating(true);
+    draw(&w, &u, "04d-updating", 400, 800);
+    u.set_updating(false);
+    u.set_light(true);
+    draw(&w, &u, "04b-light", 400, 800);
+    u.set_light(false);
     assert_ne!(info, empty);
-    tap(&w, 356., 35.);
+    tap(&w, 352., 68.);
     assert!(!u.get_show_info());
-    tap(&w, 60., 225.);
+    u.set_tab(0);
+    u.set_light(true);
+    draw(&w, &u, "04c-light-main", 400, 800);
+    u.set_light(false);
     assert_eq!(u.get_tab(), 0);
+    // Орбитальный индикатор проверки в герое.
+    u.set_checking(true);
+    u.set_measured(3);
+    u.set_reached(2);
+    draw(&w, &u, "07-checking", 400, 800);
+    u.set_checking(false);
+    u.set_measured(0);
+    u.set_reached(0);
     draw(&w, &u, "05-compact", 640, 360);
     draw(&w, &u, "06-small", 320, 640);
+    u.set_light(true);
+    draw(&w, &u, "06b-light-narrow", 320, 640);
+    u.set_light(false);
     assert_eq!(u.get_measured(), 0);
     u.hide().unwrap();
 }

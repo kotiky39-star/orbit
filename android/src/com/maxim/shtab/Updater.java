@@ -2,11 +2,14 @@ package com.maxim.shtab;
 
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -36,17 +39,44 @@ public final class Updater {
         }, "shtab-updater").start();
     }
 
+    /** Открывает системный экран «Установка из неизвестных источников» для Orbit. UI-поток. */
+    private static void requestInstallPermission(final Activity activity) {
+        Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse(InstallResult.unknownSourcesUri(activity.getPackageName())));
+        try {
+            activity.startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            // Прошивка без этого экрана: общий список источников, затем карточка приложения.
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES));
+            } catch (ActivityNotFoundException | SecurityException e2) {
+                try {
+                    activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse(InstallResult.unknownSourcesUri(activity.getPackageName()))));
+                } catch (ActivityNotFoundException | SecurityException e3) {
+                    Log.w("Shtab", "no settings screen for install permission", e3);
+                    Toast.makeText(activity,
+                            "Открой настройки Android и разреши Orbit устанавливать приложения, затем нажми ещё раз",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        }
+    }
+
     // Only one worker owns the staged name. A later download may replace the
     // original path but cannot replace the exact archive inspected and streamed.
     private static synchronized void prepare(final Activity activity, final String path) {
         File claimed = null;
         try {
             if (!activity.getPackageManager().canRequestPackageInstalls()) {
+                // Скачанный APK остаётся на месте: после разрешения повторное
+                // нажатие в приложении ставит его без повторного скачивания.
                 activity.runOnUiThread(new Runnable() {
                     @Override public void run() {
                         Toast.makeText(activity,
-                                "Android не разрешил установку из этого приложения. Текущая версия не изменена.",
+                                "Разреши установку и нажми ещё раз",
                                 Toast.LENGTH_LONG).show();
+                        requestInstallPermission(activity);
                     }
                 });
                 return;

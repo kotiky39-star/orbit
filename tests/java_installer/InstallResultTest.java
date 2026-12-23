@@ -34,6 +34,21 @@ public final class InstallResultTest {
         check(InstallResult.requestConfirmation(null) == InstallResult.Confirmation.MISSING, "no intent");
         check(InstallResult.requestConfirmation(() -> { throw new SecurityException("blocked"); })
               == InstallResult.Confirmation.UNAVAILABLE, "blocked confirmation");
-        System.out.println("PASS: archive identity and version (7 cases); accepted commit, interrupted/once-only cleanup, prompt launched/missing/blocked");
+        check("package:com.maxim.shtab".equals(InstallResult.unknownSourcesUri(own)),
+              "unknown-sources settings uri for own package");
+        check(MonitorLogic.quietHours(23) && MonitorLogic.quietHours(3)
+              && !MonitorLogic.quietHours(8) && !MonitorLogic.quietHours(22),
+              "quiet hours 23-08");
+        check(MonitorLogic.allDown(0, 3) && !MonitorLogic.allDown(1, 3)
+              && !MonitorLogic.allDown(0, 0), "all-down is phone network");
+        check(MonitorLogic.resetDue(9, "22.12.2026", "23.12.2026")
+              && !MonitorLogic.resetDue(9, "23.12.2026", "23.12.2026")
+              && !MonitorLogic.resetDue(10, "", "23.12.2026"), "cloudflare reset once a day");
+        check("a\nb".equals(MonitorLogic.joinTransitions(
+              java.util.Arrays.asList("a", "b"))), "grouped notification text");
+        check(MonitorLogic.stale(1000, 1000 + 4L * 3600 * 1000)
+              && !MonitorLogic.stale(1000, 1000 + 3600 * 1000)
+              && !MonitorLogic.stale(0, 999999999L), "widget stale mark");
+        System.out.println("PASS: archive identity and version (7 cases); accepted commit, interrupted/once-only cleanup, prompt launched/missing/blocked; monitor quiet/all-down/reset/grouping/stale");
     }
 }

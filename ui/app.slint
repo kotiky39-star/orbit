@@ -1,10 +1,19 @@
 import { ScrollView } from "std-widgets.slint";
 
+// Orbit v3: ночное небо из halftone-облаков (макет orbit-v3.html).
+// Фон — одна сгенерированная в Rust текстура точек, одна медленная волна
+// ±2px за 16s (transform/opacity), scrim-подложка под текстом, без частиц,
+// без всплесков, без градиентов, без 3D. Сетка отступов 4/8/12/16/24/32,
+// поля 24px, строки 56px, кнопка-пилюля 52px, карточек нет — только линии.
+
 export struct AiItem {
-    name: string, model: string, status: string, detail: string, limit: string,
-    host: string, ping: string, state: int, ping-state: int, icon: image,
+    idx: int, name: string, model: string, status: string, detail: string, limit: string,
+    host: string, ping: string, state: int, ping-state: int, stats: string, detail-h: int,
+    chart: string, chart-label: string,
 }
-export struct HistoryItem { when: string, summary: string, hits: int, probes: int, timing: string }
+export struct IncidentItem { title: string, detail: string, ongoing: bool, h: int }
+export struct HistoryItem { when: string, summary: string, hits: int, probes: int, timing: string, h: int }
+export struct HeatCell { hour: int, level: int, label: string }
 
 component Hit inherits FocusScope {
     in property <string> label;
@@ -17,88 +26,383 @@ component Hit inherits FocusScope {
         if root.enabled && (ev.text == Key.Return || ev.text == " ") {root.activate();return accept;}
         return reject;
     }
-    if root.has-focus:Rectangle{background:transparent;border-width:1px;border-color:#99aa91;border-radius:3px;}
+    if root.has-focus:Rectangle{background:transparent;border-width:1px;border-color:#a8a8a8;border-radius:12px;}
     TouchArea {enabled:root.enabled;clicked=>{root.activate();}}
 }
+
 component Cap inherits Text {
-    font-size:10px;font-weight:650;letter-spacing:1.1px;color:#a8ada5;vertical-alignment:center;
+    in property <bool> light;
+    font-size:11px;font-weight:600;letter-spacing:2.2px;
+    color:root.light ? #555555 : #b8b8b8;vertical-alignment:center;
 }
-component Action inherits Rectangle {
+
+component Hairline inherits Rectangle {
+    in property <bool> light;
+    height:1px;background:root.light ? #00000024 : #ffffff1f;
+}
+
+// Кнопка-пилюля 52px из макета: основная белая, ghost — прозрачная с рамкой.
+component Pill inherits Rectangle {
     in property <string> caption;
     in property <string> label:root.caption;
     in property <bool> active:true;
     in property <bool> primary:false;
+    in property <bool> light:false;
+    in property <length> font:16px;
     callback pressed();
     forward-focus: control;
-    background:root.primary ? (root.active ? #dedfd6 : #383e37) : #252927;
-    border-radius:4px;
-    Text{text:root.caption;font-size:13px;font-weight:650;color:root.primary && root.active ? #172018 : #e6e8df; horizontal-alignment:center;vertical-alignment:center;overflow:elide;}
+    height:52px;vertical-stretch:0;
+    border-radius:self.height / 2;
+    background:root.primary
+        ? (root.light ? #161616 : #f2f2f2)
+        : (root.light ? #0000000a : #ffffff1a);
+    border-width:root.primary ? 0px : 1px;
+    border-color:root.light ? #00000061 : #ffffff61;
+    opacity:root.active ? 1 : 0.45;
+    animate opacity {duration:200ms;easing:ease-out;}
+    Text{text:root.caption;font-size:root.font;font-weight:600;
+        color:root.primary ? (root.light ? #ffffff : #111111) : (root.light ? #161616 : #f2f2f2);
+        horizontal-alignment:center;vertical-alignment:center;overflow:elide;}
     control:=Hit{enabled:root.active;label:root.label;activate=>{root.pressed();}}
 }
-component Hairline inherits Rectangle {height:1px;background:#303431;}
+
+// Компактный чип-плитка 32px: вкладки, фильтр, режимы истории — один
+// компонент везде. Выбранный залит инверсией и помечен точкой, остальные —
+// тихая подложка с рамкой; не громоздкая пилюля.
+component Chip inherits Rectangle {
+    in property <string> caption;
+    in property <string> label:root.caption;
+    in property <bool> selected:false;
+    in property <bool> active:true;
+    in property <bool> light:false;
+    in property <bool> dot:true;
+    in property <length> font:13px;
+    callback pressed();
+    forward-focus: control;
+    height:32px;vertical-stretch:0;
+    border-radius:10px;
+    background:root.selected
+        ? (root.light ? #161616 : #f2f2f2)
+        : (root.light ? #00000008 : #ffffff12);
+    border-width:1px;
+    border-color:root.selected
+        ? (root.light ? #161616 : #f2f2f2)
+        : (root.light ? #00000040 : #ffffff40);
+    opacity:root.active ? 1 : 0.45;
+    animate background {duration:200ms;easing:ease-out;}
+    animate border-color {duration:200ms;easing:ease-out;}
+    animate opacity {duration:200ms;easing:ease-out;}
+    HorizontalLayout{alignment:center;spacing:6px;padding-left:10px;padding-right:10px;
+        if root.selected && root.dot:VerticalLayout{alignment:center;Rectangle{
+            width:6px;height:6px;border-radius:3px;
+            background:root.light ? #ffffff : #111111;}}
+        Text{text:root.caption;font-size:root.font;
+            font-weight:root.selected ? 600 : 500;
+            color:root.selected
+                ? (root.light ? #ffffff : #111111)
+                : (root.light ? #333333 : #d8d8d8);
+            vertical-alignment:center;overflow:elide;
+            animate color {duration:200ms;easing:ease-out;}}
+    }
+    control:=Hit{enabled:root.active;
+        label:root.label+(root.selected?", выбрано":"");
+        activate=>{root.pressed();}}
+}
+
+// Орбитальный индикатор проверки/обновления вместо стандартной стрелки:
+// кольцо, бегущая точка-спутник и затухающий шлейф из трёх точек.
+// Только transform/opacity, таймер живёт лишь пока running (на экране).
+component OrbitSpinner inherits Rectangle {
+    in property <bool> light;
+    in property <bool> running;
+    width:28px;height:28px;background:transparent;
+    private property <angle> a:0deg;
+    private property <color> ink:root.light ? #161616 : #f2f2f2;
+    Timer{interval:50ms;running:root.running;
+        triggered=>{root.a=root.a + 18deg;
+            if root.a >= 360deg {root.a=root.a - 360deg;}}}
+    Rectangle{x:2px;y:2px;width:parent.width - 4px;height:self.width;
+        border-radius:self.width / 2;background:transparent;
+        border-width:1px;
+        border-color:root.light ? #00000059 : #ffffff59;}
+    Rectangle{x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+        width:4px;height:4px;border-radius:2px;
+        background:root.ink;opacity:0.8;}
+    for i in 4:Rectangle{
+        width:(7 - i) * 1px;height:self.width;border-radius:self.width / 2;
+        background:root.ink;
+        opacity:1 - i * 0.24;
+        x:parent.width / 2 + (parent.width / 2 - 2px) * cos(root.a - i * 26deg) - self.width / 2;
+        y:parent.height / 2 + (parent.height / 2 - 2px) * sin(root.a - i * 26deg) - self.height / 2;
+        animate x {duration:50ms;easing:linear;}
+        animate y {duration:50ms;easing:linear;}
+    }
+}
+
+// Тумблер настроек: дорожка и ползунок, плавный сдвиг 200ms.
+component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <bool> light;
+    width:44px;height:26px;border-radius:13px;vertical-stretch:0;
+    background:root.on
+        ? (root.light ? #161616 : #f2f2f2)
+        : (root.light ? #0000001f : #ffffff2b);
+    animate background {duration:200ms;easing:ease-out;}
+    Rectangle{x:root.on ? 21px : 3px;y:3px;
+        width:20px;height:20px;border-radius:10px;
+        background:root.on
+            ? (root.light ? #ffffff : #111111)
+            : (root.light ? #ffffff : #d8d8d8);
+        border-width:1px;
+        border-color:root.light ? #00000033 : #ffffff33;
+        animate x {duration:200ms;easing:ease-out;}
+        animate background {duration:200ms;easing:ease-out;}}
+}
+
+// Строка меню сведений/настроек: подпись, значение и шеврон (или орбита
+// вместо шеврона, пока идёт обновление). Секции разделяют Cap-заголовки.
+component MenuRow inherits Rectangle {
+    in property <string> caption;
+    in property <string> value:"";
+    in property <bool> light;
+    in property <bool> active:true;
+    in property <bool> busy:false;
+    callback pressed();
+    forward-focus: control;
+    height:52px;background:transparent;
+    opacity:root.active ? 1 : 0.45;
+    animate opacity {duration:200ms;easing:ease-out;}
+    HorizontalLayout{spacing:12px;alignment:stretch;
+        Text{text:root.caption;font-size:15px;font-weight:500;
+            color:root.light ? #161616 : #f2f2f2;
+            vertical-alignment:center;horizontal-stretch:1;overflow:elide;}
+        if root.value!="":Text{text:root.value;font-size:13px;
+            color:root.light ? #555555 : #a8a8a8;vertical-alignment:center;}
+        if root.busy:VerticalLayout{alignment:center;
+            OrbitSpinner{light:root.light;running:root.busy;width:24px;height:24px;}}
+        if !root.busy:Text{width:16px;text:"›";font-size:20px;
+            color:root.light ? #888888 : #8a8a8a;
+            horizontal-alignment:right;vertical-alignment:center;}
+    }
+    Rectangle{x:0;y:parent.height - 1px;width:parent.width;height:1px;
+        background:root.light ? #00000024 : #ffffff1f;}
+    control:=Hit{enabled:root.active;
+        label:root.caption+(root.value==""?"":", "+root.value);
+        activate=>{root.pressed();}}
+}
+
+// Строка настройки с тумблером и необязательной подписью под названием.
+component ToggleRow inherits Rectangle {
+    in property <string> caption;
+    in property <string> subtitle:"";
+    in property <bool> on;
+    in property <bool> light;
+    callback toggled();
+    forward-focus: control;
+    height:root.subtitle=="" ? 52px : 64px;background:transparent;
+    HorizontalLayout{spacing:12px;alignment:stretch;
+        VerticalLayout{alignment:center;spacing:2px;horizontal-stretch:1;
+            Text{text:root.caption;font-size:15px;font-weight:500;
+                color:root.light ? #161616 : #f2f2f2;overflow:elide;}
+            if root.subtitle!="":Text{text:root.subtitle;font-size:12px;
+                color:root.light ? #555555 : #a8a8a8;overflow:elide;}
+        }
+        VerticalLayout{alignment:center;
+            Switch{on:root.on;light:root.light;}}
+    }
+    Rectangle{x:0;y:parent.height - 1px;width:parent.width;height:1px;
+        background:root.light ? #00000024 : #ffffff1f;}
+    control:=Hit{label:root.caption+(root.on?", включено":", выключено");
+        activate=>{root.toggled();}}
+}
+
+// Статус — светящаяся точка-спутник: белая / янтарь / терракот / серая.
+component StatusDot inherits Rectangle {
+    in property <int> state;
+    in property <bool> light;
+    in property <bool> pulse;
+    in property <bool> flare:false;
+    width:16px;height:16px;background:transparent;
+    private property <color> dot-color:
+        root.state==0 ? (root.light ? #161616 : #f4f4f4)
+        : root.state==1 ? (root.light ? #8a6414 : #d9b36c)
+        : root.state==2 ? (root.light ? #a83c2a : #c05a4a)
+        : #7a7a7a;
+    // свечение вторым кругом с прозрачностью, без теней и blur
+    Rectangle{
+        x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+        width:root.flare ? 16px : 14px;height:self.width;border-radius:self.width/2;
+        background:root.dot-color;
+        opacity:root.state==0 && !root.light ? (root.pulse ? 0.16 : 0.28) : 0;
+        animate opacity {duration:1200ms;easing:ease-in-out;}
+        animate width {duration:300ms;easing:ease-out;}
+    }
+    Rectangle{
+        x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+        width:root.flare ? 12px : (root.state==0 && root.pulse ? 7px : 8px);
+        height:self.width;border-radius:self.width/2;
+        background:root.dot-color;
+        opacity:root.state==0 && root.pulse ? 0.75 : 1;
+        animate width {duration:300ms;easing:ease-out;}
+        animate opacity {duration:1200ms;easing:ease-in-out;}
+    }
+}
+
 component Row inherits Rectangle {
     in property <AiItem> data;
     in property <bool> open;
+    in property <bool> light;
+    in property <bool> pulse;
+    in property <bool> checking;
+    in property <bool> wave-active;
     callback toggle();
-    private property <length> detail-height: self.width<335px?157px:132px;
-    height:58px+(root.open?root.detail-height:0px);
-    animate height {duration:105ms;easing:ease-out;}
-    background:root.open?#222624:#171a18;clip:true;
-    Rectangle{x:0;y:0;width:2px;height:parent.height;background:root.open?#a9b49c:transparent;}
+    callback check-one();
+    private property <length> detail-height: root.data.detail-h * 1px;
+    height:56px + (root.open ? root.detail-height : 0px);
+    animate height {duration:320ms;easing:ease-out;}
+    clip:true;
+    background:root.wave-active
+        ? (root.light ? #0000000d : #ffffff14)
+        : root.open ? (root.light ? #00000008 : #ffffff0d) : transparent;
+    animate background {duration:300ms;easing:ease-out;}
     HorizontalLayout{
-        x:9px;y:0;width:parent.width - 18px;height:58px;spacing:10px;alignment:stretch;
-        Rectangle{width:26px;background:transparent;
-            Image{x:1px;y:18px;width:23px;height:23px;source:root.data.icon;image-rendering:pixelated;}
+        x:8px;y:0;width:parent.width - 16px;height:56px;spacing:12px;alignment:stretch;
+        VerticalLayout{alignment:center;StatusDot{state:root.data.state;light:root.light;pulse:root.pulse;flare:root.wave-active;}}
+        VerticalLayout {alignment:center;spacing:4px;horizontal-stretch:1;
+            Text{text:root.data.name;color:root.light ? #161616 : #f2f2f2;font-weight:600;font-size:15px;overflow:elide;}
+            Text{text:root.data.model;color:root.light ? #555555 : #a8a8a8;font-size:12px;overflow:elide;}
         }
-        VerticalLayout {vertical-stretch:1;alignment:center;spacing:2px;horizontal-stretch:1;
-            Text{text:root.data.name;color:#e8e9e2;font-weight:650;font-size:15px;overflow:elide;}
-            Text{text:root.data.model;color:#9da49c;font-size:11px;overflow:elide;}
-        }
-        Rectangle{width:root.width<340px?62px:91px;
-            HorizontalLayout{x:0;width:100%;height:100%;spacing:5px;alignment:end;
-                Rectangle{width:4px;background:transparent;Rectangle{y:(parent.height - 4px)/2;width:4px;height:4px;background:root.data.state==0?#bdc9ad:root.data.state==1?#cbbd91:root.data.state==2?#b49990:#767b77;}}
-                Text{text:root.data.state==0?"работает":root.data.state==1?"нюансы":root.data.state==2?"недоступен":"выключен";
-                    font-size:10px;color:#b9bfb7;overflow:elide;vertical-alignment:center;}
-            }
-        }
-        Text{width:12px;text:root.open?"−":"+";font-size:16px;color:#a3aaa1;horizontal-alignment:right;vertical-alignment:center;}
+        Text{text:root.data.state==0?"работает":root.data.state==1?"нюансы":root.data.state==2?"недоступен":"выключен";
+            font-size:12px;color:root.light ? #444444 : #c4c4c4;vertical-alignment:center;}
+        Text{width:12px;text:root.open?"−":"+";font-size:15px;
+            color:root.light ? #777777 : #a8a8a8;horizontal-alignment:right;vertical-alignment:center;}
     }
-    control:=Hit{x:0px;y:0px;width:100%;height:58px;label:(root.open?"Свернуть ":"Подробнее: ")+root.data.name+", "+root.data.status;activate=>{root.toggle();}}
+    control:=Hit{x:0px;y:0px;width:100%;height:56px;
+        label:(root.open?"Свернуть ":"Подробнее: ")+root.data.name+", "+root.data.status;
+        activate=>{root.toggle();}}
     forward-focus:control;
     if root.open:VerticalLayout{
-        x:45px;y:54px;width:parent.width - 59px;height:root.detail-height - 1px;spacing:3px;
-        Text{text:root.data.status+" · "+root.data.detail;wrap:word-wrap;overflow:elide;font-size:12px;color:#d9ded5;vertical-alignment:top;vertical-stretch:1;}
-        Text{text:"Лимиты: "+root.data.limit;wrap:word-wrap;font-size:11px;color:#b3b9b1;overflow:elide;}
-        Hairline{}
-        Text{text:root.data.host==""?"TCP: публичный хост не указан":root.data.ping;wrap:word-wrap;font-size:11px;color:root.data.ping-state==1?#c3d6af:#abb3a8;overflow:elide;}
-        Rectangle{height:5px;}
+        x:36px;y:56px;width:parent.width - 52px;height:root.detail-height - 16px;spacing:8px;alignment:start;
+        Text{text:root.data.status+" · "+root.data.detail;wrap:word-wrap;overflow:elide;
+            font-size:14px;color:root.light ? #333333 : #d0d0d0;}
+        Text{text:"Лимиты: "+root.data.limit;wrap:word-wrap;overflow:elide;
+            font-size:12px;color:root.light ? #555555 : #a8a8a8;}
+        Text{text:root.data.host==""?"TCP: публичный хост не указан":root.data.ping;
+            wrap:word-wrap;overflow:elide;font-size:12px;
+            color:root.data.ping-state==1 ? (root.light ? #161616 : #f2f2f2)
+                : root.data.ping-state==2 ? (root.light ? #a83c2a : #d9a08f)
+                : (root.light ? #555555 : #a8a8a8);}
+        if root.data.stats!="":Text{text:root.data.stats;wrap:word-wrap;overflow:elide;
+            font-size:12px;color:root.light ? #555555 : #a8a8a8;}
+        if root.data.host!="":Text{text:root.data.chart-label;wrap:word-wrap;overflow:elide;
+            font-size:12px;color:root.light ? #555555 : #a8a8a8;}
+        if root.data.chart!="":Rectangle{height:40px;background:transparent;
+            Rectangle{x:0;y:parent.height - 1px;width:parent.width;height:1px;
+                background:root.light ? #00000024 : #ffffff24;}
+            Path{x:0;y:0;width:parent.width;height:parent.height;
+                viewbox-width:100;viewbox-height:36;
+                commands:root.data.chart;
+                stroke:root.light ? #161616 : #f2f2f2;stroke-width:2px;fill:transparent;}
+        }
+        if root.data.host!="":HorizontalLayout{alignment:start;
+            Chip{width:196px;light:root.light;
+                caption:"Проверить этот сервис";active:!root.checking;
+                pressed=>{root.check-one();}}}
+        Rectangle{height:8px;}
     }
-    Rectangle{x:8px;y:parent.height - 1px;width:parent.width - 16px;height:1px;background:#2c302d;}
+    Rectangle{x:0;y:parent.height - 1px;width:parent.width;height:1px;
+        background:root.light ? #00000024 : #ffffff1f;}
 }
-component TabButton inherits Rectangle {
-    in property <string> label;in property <bool> selected;
-    callback choose();
-    forward-focus:tab-hit;background:transparent;
-    Text{text:root.label;font-size:14px;font-weight:root.selected?700:450;color:root.selected?#f0efe7:#a0a69e;vertical-alignment:center;}
-    Rectangle{x:0;y:parent.height - 2px;height:2px;width:root.selected?26px:0px;background:#d3d9c6;animate width {duration:105ms;easing:ease-out;}}
-    tab-hit:=Hit{label:root.label+(root.selected?", выбрано":"");activate=>{root.choose();}}
-}
+
+// История: дата, точки-итоги, имена сервисов и пинг каждого.
 component Receipt inherits Rectangle{
     in property <HistoryItem> record;
-    in property <bool> last;
-    height:root.record.probes>0?81px:94px;background:transparent;
-    Rectangle{x:5px;y:0px;width:1px;height:root.last?17px:parent.height;background:#4b5449;}
-    Rectangle{x:2px;y:14px;width:7px;height:7px;background:#b9c9ae;}
-    VerticalLayout{x:22px;y:5px;width:parent.width - 26px;height:parent.height - 8px;spacing:3px;
-        Text{text:root.record.when;font-size:14px;color:#e5e8df;font-weight:600;}
-        if root.record.probes>0: HorizontalLayout{height:10px;spacing:3px;alignment:start;
-            for k in min(root.record.probes,24):Rectangle{width:6px;height:6px;background:k<root.record.hits?#b8c5a9:#4c534c;}}
-        Text{text:root.record.probes>0?(root.record.hits+" из "+root.record.probes+" хостов · "+root.record.timing):root.record.summary;wrap:word-wrap;color:#abb3a8;font-size:12px;overflow:elide;}
-        Hairline{}
+    in property <bool> light;
+    height:root.record.h * 1px;background:transparent;clip:true;
+    VerticalLayout{x:0;y:12px;width:parent.width;height:parent.height - 16px;spacing:8px;
+        HorizontalLayout{height:24px;spacing:16px;
+            Text{text:root.record.when;font-size:15px;font-weight:600;
+                color:root.light ? #161616 : #f2f2f2;vertical-alignment:center;horizontal-stretch:1;overflow:elide;}
+            if root.record.probes>0:HorizontalLayout{spacing:6px;alignment:center;
+                for k in min(root.record.probes,12):VerticalLayout{alignment:center;Rectangle{
+                    width:8px;height:8px;border-radius:4px;
+                    background:k<root.record.hits
+                        ? (root.light ? #222222 : #e8e8e8)
+                        : (root.light ? #b5b0a4 : #4a4a4a);}}}
+            if root.record.probes>0:Text{text:root.record.hits+" / "+root.record.probes;
+                font-size:15px;font-weight:600;color:root.light ? #161616 : #f2f2f2;vertical-alignment:center;}
+        }
+        Text{text:root.record.summary;wrap:word-wrap;overflow:elide;font-size:12px;
+            color:root.light ? #555555 : #a8a8a8;vertical-stretch:1;}
+    }
+    Rectangle{x:0;y:parent.height - 1px;width:parent.width;height:1px;
+        background:root.light ? #00000024 : #ffffff24;}
+}
+
+// Запись журнала инцидентов: точка, имя, честная деталь по проверкам.
+component IncidentRow inherits Rectangle{
+    in property <IncidentItem> record;
+    in property <bool> light;
+    height:root.record.h * 1px;background:transparent;clip:true;
+    HorizontalLayout{x:0;y:12px;width:parent.width;height:parent.height - 16px;spacing:12px;
+        VerticalLayout{alignment:start;Rectangle{width:16px;height:16px;background:transparent;
+            Rectangle{x:4px;y:4px;width:8px;height:8px;border-radius:4px;
+                background:root.record.ongoing
+                    ? (root.light ? #a83c2a : #c05a4a)
+                    : (root.light ? #b5b0a4 : #4a4a4a);}}}
+        VerticalLayout{spacing:4px;horizontal-stretch:1;
+            Text{text:root.record.title + (root.record.ongoing ? " · сейчас не отвечает" : "");
+                font-size:15px;font-weight:600;overflow:elide;
+                color:root.light ? #161616 : #f2f2f2;}
+            Text{text:root.record.detail;wrap:word-wrap;overflow:elide;font-size:12px;
+                color:root.light ? #555555 : #a8a8a8;}
+        }
+    }
+    Rectangle{x:0;y:parent.height - 1px;width:parent.width;height:1px;
+        background:root.light ? #00000024 : #ffffff24;}
+}
+
+// Клетка тепловой карты надёжности по часам: 0 — проверок не было
+// (пустая рамка), 1 — плохо, 2 — средне, 3 — хорошо. Монохром макета,
+// плохой час — терракот, как точка недоступного сервиса.
+component HeatBox inherits Rectangle {
+    in property <HeatCell> cell;
+    in property <bool> light;
+    height:52px;background:transparent;
+    VerticalLayout{spacing:4px;alignment:start;
+        Rectangle{height:24px;border-radius:6px;
+            background:root.cell.level==3 ? (root.light ? #161616 : #f2f2f2)
+                : root.cell.level==2 ? (root.light ? #8a6414 : #d9b36c)
+                : root.cell.level==1 ? (root.light ? #a83c2a : #c05a4a)
+                : transparent;
+            border-width:root.cell.level==0 ? 1px : 0px;
+            border-color:root.light ? #00000033 : #ffffff33;
+            Text{text:root.cell.label;font-size:10px;font-weight:600;
+                color:root.cell.level==3 ? (root.light ? #ffffff : #111111)
+                    : root.cell.level==0 ? (root.light ? #888888 : #777777) : #161616;
+                horizontal-alignment:center;vertical-alignment:center;}
+        }
+        Text{text:(root.cell.hour<10?"0":"")+root.cell.hour;font-size:10px;
+            color:root.light ? #555555 : #a8a8a8;horizontal-alignment:center;}
     }
 }
+
+// Острая четырёхлучевая искра из референса, 1–2 на экран.
+component Spark inherits Path {
+    in property <bool> light;
+    in property <bool> on;
+    width:24px;height:24px;
+    viewbox-width:24;viewbox-height:24;
+    commands:"M 12 0 L 14 10 L 24 12 L 14 14 L 12 24 L 10 14 L 0 12 L 10 10 Z";
+    fill:root.light ? #161616 : #f4f4f4;
+    opacity:root.on ? 0.95 : 0.5;
+    animate opacity {duration:1400ms;easing:ease-in-out;}
+}
+
 export component AppWindow inherits Window {
-    title:"Orbit · Штаб";background:#111412;preferred-width:400px;preferred-height:800px;
+    title:"Orbit";
+    background:root.light ? #ece9e1 : #080808;
+    preferred-width:400px;preferred-height:800px;
     in property <[AiItem]> items;
     in property <[HistoryItem]> history;
     in property <bool> checking;
@@ -114,86 +418,306 @@ export component AppWindow inherits Window {
     in property <int> host-count;
     in property <int> measured;
     in property <int> reached;
+    in property <string> recommendation;
+    in property <bool> single;
+    in property <string> diag;
+    in property <string> history-stats;
+    in property <[IncidentItem]> incidents;
+    in property <string> incidents-stats;
+    in property <string> limits;
+    in property <[HeatCell]> heat-a;
+    in property <[HeatCell]> heat-b;
+    in property <[HeatCell]> heat-c;
+    in property <string> heat-line;
+    in property <string> network-stats;
+    in-out property <bool> autocheck:false;
+    in-out property <bool> monitor:false;
+    in property <image> bg-dark;
+    in property <image> bg-light;
+    in-out property <bool> only-working:false;
     in-out property <bool> show-info:false;
+    in-out property <bool> light:false;
     in-out property <int> opened-index:-1;
     in-out property <int> tab:0;
-    private property <bool> compact:root.height<520px;
-    callback check-all();callback check-update();
+    in-out property <int> history-mode:0;
+    private property <bool> compact:root.height<560px;
+    private property <bool> wave:false;
+    private property <bool> breathe:false;
+    private property <bool> pulse:false;
+    private property <bool> shown:false;
+    callback check-all();callback check-update();callback check-one(int);callback toggle-filter();
+    callback toggle-theme();callback toggle-autocheck();callback toggle-monitor();callback copy-summary();
+    callback copy-journal();callback copy-history();
     callback toggle-row(int);toggle-row(i)=>{root.opened-index=root.opened-index==i?-1:i;}
-    VerticalLayout{x:0;y:0;width:root.width;height:root.height;padding-left:root.width<350px?12px:20px;padding-right:root.width<350px?12px:20px;padding-top:root.compact?3px:10px;padding-bottom:7px;spacing:0px;
-        HorizontalLayout{height:root.compact?40px:49px;spacing:9px;
-            Rectangle{width:27px;Image{x:1px;y:(parent.height - 25px)/2;width:25px;height:25px;source:@image-url("art/orbit-glyph.svg");image-rendering:pixelated;}}
-            Text{text:"Orbit";font-weight:720;font-size:21px;color:#edeee5;vertical-alignment:center;}
-            Rectangle{width:1px;background:transparent;Rectangle{width:1px;height:13px;y:(parent.height - 13px)/2;background:#545c53;}}
-            Cap{text:"ШТАБ";color:#afb6ab;horizontal-stretch:1;}
-            Rectangle{width:44px;background:transparent;
-                Text{text:root.show-info?"×":"•••";font-size:root.show-info?22px:14px;color:#c5ccbf;horizontal-alignment:center;vertical-alignment:center;letter-spacing:1.2px;}
-                Hit{label:root.show-info?"Закрыть сведения":"Сведения и обновление";activate=>{root.show-info=!root.show-info;}}
+
+    // Одна когерентная волна фона: ±2px и яркость 97–100%, период 16s.
+    Timer{interval:8000ms;running:true;triggered=>{root.wave=!root.wave;}}
+    // Дыхание героя 7s и мерцание точек статусов.
+    Timer{interval:3500ms;running:true;triggered=>{root.breathe=!root.breathe;}}
+    Timer{interval:1600ms;running:true;triggered=>{root.pulse=!root.pulse;}}
+    Timer{interval:60ms;running:!root.shown;triggered=>{root.shown=true;}}
+
+    Image{
+        // Облака — сцена сверху, а не ковёр на весь экран.
+        x:root.wave ? 0px : -4px;y:0;width:root.width + 8px;height:root.height * 0.64;
+        source:root.light ? root.bg-light : root.bg-dark;
+        image-fit:cover;
+        opacity:root.wave ? 1 : 0.97;
+        animate x {duration:8000ms;easing:ease-in-out;}
+        animate opacity {duration:8000ms;easing:ease-in-out;}
+    }
+    // Scrim-подложка: текст поверх облаков всегда читаем.
+    Rectangle{x:0;y:0;width:root.width;height:root.height;
+        background:root.light
+            ? @linear-gradient(180deg, #ece9e1d1 0%, #ece9e1cc 45%, #ece9e1eb 75%, #ece9e1f7 100%)
+            : @linear-gradient(180deg, #080808b3 0%, #080808a8 45%, #080808e0 75%, #080808f5 100%);}
+    Spark{light:root.light;on:root.breathe;width:18px;height:18px;x:root.width - 58px;y:96px;}
+
+    VerticalLayout{
+        x:0;y:0;width:root.width;height:root.height;
+        padding-left:24px;
+        padding-right:24px;
+        padding-top:max(root.compact?32px:40px, root.safe-area-insets.top + 12px);padding-bottom:24px;spacing:0px;
+        opacity:root.shown ? 1 : 0;
+        animate opacity {duration:700ms;easing:ease-out;}
+
+        // Шапка макета: логотип и «···».
+        HorizontalLayout{height:32px;spacing:12px;
+            Text{text:"Orbit";font-weight:650;font-size:21px;letter-spacing:-0.4px;
+                color:root.light ? #111111 : #ffffff;vertical-alignment:center;horizontal-stretch:1;}
+            Rectangle{width:48px;background:transparent;
+                Text{text:root.show-info?"×":"···";font-size:root.show-info?22px:16px;
+                    color:root.light ? #444444 : #c8c8c8;
+                    horizontal-alignment:center;vertical-alignment:center;letter-spacing:1px;}
+                Hit{label:root.show-info?"Закрыть сведения":"Сведения и обновление";
+                    activate=>{root.show-info=!root.show-info;}}
             }
         }
-        Hairline{}
+
         if !root.show-info:Rectangle{
-            height:root.compact?82px:144px;background:transparent;
-            if !root.compact:Image{x:parent.width - self.width + 2px;y:7px;width:139px;height:62px;source:@image-url("art/orbit-atlas.svg");image-rendering:pixelated;}
-            VerticalLayout{x:0;y:root.compact?4px:12px;width:100%;height:parent.height - (root.compact?6px:16px);spacing:root.compact?1px:3px;
-                if !root.compact:Cap{text:"СЕТЕВОЙ ОБЗОР";height:17px;}
-                HorizontalLayout{height:root.compact?28px:44px;spacing:7px;alignment:start;
-                    Text{text:(root.host-count<10?"0":"")+root.host-count;font-size:root.compact?25px:39px;font-weight:650;letter-spacing:-1.6px;color:#eeeee7;vertical-alignment:center;}
-                    Text{text:"/ "+root.items.length;font-size:root.compact?16px:22px;color:#99a294;vertical-alignment:center;}
+            // Герой: облака сверху, цифра, подзаголовок, пилюля.
+            height:root.compact ? 212px : (root.tab==1 ? 172px : 312px);
+            vertical-stretch:0;
+            background:transparent;clip:true;
+            VerticalLayout{
+                x:0;y:root.breathe ? -4px : 0px;width:100%;height:parent.height;
+                spacing:0px;
+                animate y {duration:3500ms;easing:ease-in-out;}
+                Rectangle{height:root.compact?8px:24px;}
+                Cap{light:root.light;height:16px;
+                    text:root.tab==1 ? "НА УСТРОЙСТВЕ" : "СЕТЕВОЙ ОБЗОР";}
+                if root.tab==0:HorizontalLayout{height:root.compact?56px:88px;spacing:8px;alignment:start;
+                    Text{width:root.compact?40px:64px;text:root.measured>0?root.reached:root.host-count;font-size:root.compact?48px:82px;font-weight:300;
+                        letter-spacing:-3px;color:root.light ? #111111 : #f5f5f5;vertical-alignment:center;}
+                    Text{width:root.compact?64px:96px;text:"/ "+(root.measured>0?root.measured:root.items.length);font-size:root.compact?22px:34px;font-weight:300;
+                        color:root.light ? #555555 : #a8a8a8;vertical-alignment:center;}
                 }
-                if !root.compact:Text{text:"сервисов с TCP-проверкой";font-size:12px;color:#b3bab0;height:18px;}
-                HorizontalLayout{height:43px;spacing:10px;
-                    VerticalLayout{horizontal-stretch:1;alignment:center;spacing:4px;
-                        if root.compact:Text{text:"Хосты TCP";font-size:10px;color:#adb6a8;}
-                        if !root.compact:HorizontalLayout{height:5px;spacing:3px;alignment:start;
-                            for item in root.items:Rectangle{width:7px;height:4px;background:item.host==""?#333933:item.ping-state==1?#b9cba7:item.ping-state==2?#ad938a:#727c6f;}}
-                        Text{text:root.checking?("Проверено "+root.measured+" из "+root.host-count):root.measured>0&&root.measured<root.host-count?("Проверено "+root.measured+" из "+root.host-count+" · ответили "+root.reached):root.measured>0?("Ответили "+root.reached+" из "+root.measured):"С этого устройства: не проверено";font-size:10px;color:#aab1a5;overflow:elide;}
-                    }
-                    Action{width:root.width<350px?115px:132px;primary:true;caption:root.checking?"Идёт проверка…":"Проверить";label:"Проверить доступность хостов";active:!root.checking;pressed=>{root.check-all();}}
+                if root.tab==1:Text{text:"История";height:root.compact?48px:60px;
+                    font-size:root.compact?34px:44px;font-weight:300;letter-spacing:-1px;
+                    color:root.light ? #111111 : #f5f5f5;vertical-alignment:center;}
+                HorizontalLayout{height:root.tab==1?40px:24px;spacing:12px;
+                Text{horizontal-stretch:1;wrap:word-wrap;overflow:elide;font-size:15px;
+                    vertical-alignment:center;
+                    color:root.light ? #333333 : #d0d0d0;
+                    text:root.tab==1
+                        ? "Проверки, пинг и причины отказов."
+                        : root.checking ? ("Проверено "+root.measured+" из "+(root.single?1:root.host-count))
+                        : root.single && root.measured>0 ? (root.reached>0?"Сервис отвечает":"Сервис не ответил")
+                        : root.measured>0 && root.reached==0 ? ("Ответили 0 из "+root.measured+" · похоже, нет сети")
+                        : root.measured>0 && root.measured<root.host-count
+                            ? ("Проверено "+root.measured+" из "+root.host-count+" · ответили "+root.reached)
+                        : root.measured>0 ? ("Ответили "+root.reached+" из "+root.measured)
+                        : "сервисов с TCP-проверкой";}
+                if root.tab==0 && root.checking:VerticalLayout{alignment:center;
+                    OrbitSpinner{light:root.light;running:root.checking && !root.show-info;}}
                 }
+                if root.tab==0 && root.checking:Rectangle{height:20px;background:transparent;
+                    Rectangle{x:0;y:8px;width:100%;height:4px;border-radius:2px;
+                        background:root.light ? #00000033 : #ffffff47;
+                        Rectangle{x:0;y:0;width:parent.width * root.progress;height:4px;border-radius:2px;
+                            background:root.light ? #161616 : #f2f2f2;
+                            animate width {duration:300ms;easing:ease-out;}}}}
+                if root.tab==0:Rectangle{height:root.checking?8px:16px;}
+                if root.tab==0:Pill{primary:true;light:root.light;height:root.compact?44px:52px;
+                    caption:root.checking?"Идёт проверка…"
+                        : root.measured>0 && root.reached==0 ? "Проверить ещё раз" : "Проверить";
+                    label:"Проверить доступность хостов";active:!root.checking;
+                    pressed=>{root.check-all();}}
+                if root.tab==0:Rectangle{height:12px;}
+                if root.tab==0:Text{width:100%;text:root.recommendation;wrap:word-wrap;
+                    height:36px;font-size:13px;color:root.light ? #333333 : #d8d8d8;}
+                if root.tab==0:Text{width:100%;text:root.summary;wrap:word-wrap;
+                    height:32px;font-size:12px;color:root.light ? #666666 : #9a9a9a;}
             }
         }
-        if !root.show-info: HorizontalLayout{height:root.compact?39px:46px;spacing:22px;
-            TabButton{width:78px;label:"Сервисы";selected:root.tab==0;choose=>{root.tab=0;}}
-            TabButton{width:78px;label:"История";selected:root.tab==1;choose=>{root.tab=1;}}
-            Rectangle{horizontal-stretch:1;}
-            Cap{text:root.tab==0?"СНИМОК":"НА УСТРОЙСТВЕ";font-size:9px;vertical-alignment:center;horizontal-alignment:right;}
+
+        if !root.show-info:HorizontalLayout{height:48px;spacing:6px;
+            VerticalLayout{alignment:center;horizontal-stretch:1;
+                Chip{caption:"Сервисы";light:root.light;
+                    font:root.width<350px?12px:13px;dot:root.width>=350px;
+                    selected:root.tab==0;pressed=>{root.tab=0;}}}
+            VerticalLayout{alignment:center;horizontal-stretch:1;
+                Chip{caption:"История";light:root.light;
+                    font:root.width<350px?12px:13px;dot:root.width>=350px;
+                    selected:root.tab==1;pressed=>{root.tab=1;}}}
+            if root.tab==0:VerticalLayout{alignment:center;horizontal-stretch:1.5;
+                Chip{light:root.light;
+                    font:root.width<350px?12px:13px;
+                    selected:root.only-working;
+                    caption:root.width<380px?"Рабочие":"Только рабочие";
+                    pressed=>{root.toggle-filter();}}}
+            if root.tab==1:Cap{light:root.light;text:"200 В АНАЛИТИКЕ";font-size:9px;
+                vertical-alignment:center;horizontal-alignment:right;}
         }
-        if !root.show-info:Hairline{}
-        if !root.show-info && root.tab==0:ScrollView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+        if !root.show-info:Hairline{light:root.light;}
+
+        if !root.show-info && root.tab==0:ScrollView{vertical-stretch:1;min-height:0px;horizontal-scrollbar-policy:always-off;vertical-scrollbar-policy:always-off;
             VerticalLayout{spacing:0px;
-                for card[i] in root.items:Row{data:card;open:root.opened-index==i;toggle=>{root.toggle-row(i);}}
-                Text{text:root.updated;wrap:word-wrap;color:#a9b0a5;font-size:11px;}
+                for card[i] in root.items:Row{
+                    data:card;open:root.opened-index==i;light:root.light;
+                    pulse:root.pulse;checking:root.checking;
+                    wave-active:root.checking && card.host!="" && card.ping-state==0;
+                    toggle=>{root.toggle-row(i);}check-one=>{root.check-one(card.idx);}}
+                Rectangle{height:16px;}
+                Text{text:root.updated;wrap:word-wrap;font-size:12px;
+                    color:root.light ? #555555 : #a8a8a8;}
+                Rectangle{height:16px;}
             }
         }
-        if !root.show-info && root.tab==1:ScrollView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
-            VerticalLayout{spacing:7px;
-                Rectangle{height:4px;}
-                if root.history-error!="":Text{text:root.history-error;color:#ddc1b6;wrap:word-wrap;font-size:12px;}
-                if root.history.length==0 && root.history-error=="":Rectangle{
-                    height:138px;background:#191d19;
-                    VerticalLayout{x:17px;y:12px;width:parent.width - 35px;height:parent.height - 28px;spacing:6px;alignment:center;
-                        Cap{text:"ЖУРНАЛ   /   00";}
-                        Text{text:"Проверок пока нет";color:#e1e6db;font-size:20px;font-weight:650;}
-                        Text{text:"Нажмите «Проверить». Здесь сохранятся время и число ответивших хостов, даже после перезапуска.";color:#afb8aa;font-size:12px;wrap:word-wrap;}
-                    }
+
+        if !root.show-info && root.tab==1 && root.history.length==0 && root.incidents.length==0 && root.history-error=="":
+        Rectangle{vertical-stretch:1;background:transparent;
+            VerticalLayout{x:24px;width:parent.width - 48px;height:100%;spacing:8px;alignment:center;
+                HorizontalLayout{alignment:center;Spark{light:root.light;on:root.breathe;width:44px;height:44px;}}
+                Text{text:"Проверок пока нет";font-size:20px;font-weight:600;
+                    color:root.light ? #111111 : #f2f2f2;horizontal-alignment:center;}
+                Text{text:"Нажми «Проверить» — итоги с именами сервисов появятся здесь.";
+                    font-size:15px;wrap:word-wrap;horizontal-alignment:center;
+                    color:root.light ? #444444 : #c8c8c8;}
+                Rectangle{height:8px;}
+                Pill{primary:true;light:root.light;caption:"Проверить";active:!root.checking;
+                    pressed=>{root.tab=0;root.check-all();}}
+            }
+        }
+        if !root.show-info && root.tab==1 && (root.history.length>0 || root.incidents.length>0 || root.history-error!=""):
+        ScrollView{vertical-stretch:1;min-height:0px;horizontal-scrollbar-policy:always-off;vertical-scrollbar-policy:always-off;
+            VerticalLayout{spacing:0px;
+                Rectangle{height:12px;}
+                HorizontalLayout{height:32px;spacing:8px;alignment:start;
+                    Chip{width:128px;light:root.light;
+                        selected:root.history-mode==0;caption:"Проверки";
+                        pressed=>{root.history-mode=0;}}
+                    Chip{width:128px;light:root.light;
+                        selected:root.history-mode==1;caption:"Инциденты";
+                        pressed=>{root.history-mode=1;}}
                 }
-                if root.history.length>0:Text{text:"Светлый квадрат — один ответивший хост. Сохраняются итоги, не имена хостов.";wrap:word-wrap;font-size:11px;color:#aab2a7;}
-                for h[i] in root.history: Receipt{record:h;last:i+1==root.history.length;}
+                Rectangle{height:16px;}
+                if root.history-mode==0 && root.history-stats!="":Text{text:root.history-stats;wrap:word-wrap;
+                    font-size:13px;color:root.light ? #333333 : #d0d0d0;}
+                if root.history-mode==0 && root.history-stats!="":Rectangle{height:16px;}
+                if root.history-mode==0:Cap{light:root.light;text:"НАДЁЖНОСТЬ ПО ЧАСАМ";height:16px;}
+                if root.history-mode==0:Rectangle{height:8px;}
+                if root.history-mode==0:VerticalLayout{spacing:4px;
+                    HorizontalLayout{spacing:4px;for cell in root.heat-a:HeatBox{cell:cell;light:root.light;horizontal-stretch:1;}}
+                    HorizontalLayout{spacing:4px;for cell in root.heat-b:HeatBox{cell:cell;light:root.light;horizontal-stretch:1;}}
+                    HorizontalLayout{spacing:4px;for cell in root.heat-c:HeatBox{cell:cell;light:root.light;horizontal-stretch:1;}}
+                }
+                if root.history-mode==0:Rectangle{height:8px;}
+                if root.history-mode==0:Text{text:root.heat-line;wrap:word-wrap;font-size:12px;
+                    color:root.light ? #555555 : #a8a8a8;}
+                if root.history-mode==0 && root.network-stats!="":Rectangle{height:16px;}
+                if root.history-mode==0 && root.network-stats!="":Cap{light:root.light;text:"СЕТИ";height:16px;}
+                if root.history-mode==0 && root.network-stats!="":Rectangle{height:8px;}
+                if root.history-mode==0 && root.network-stats!="":Text{text:root.network-stats;wrap:word-wrap;
+                    font-size:13px;color:root.light ? #333333 : #d0d0d0;}
+                if root.history-mode==0:Rectangle{height:16px;}
+                if root.history-mode==0 && root.history.length>0:MenuRow{light:root.light;
+                    caption:"Скопировать историю";pressed=>{root.copy-history();}}
+                if root.history-mode==0 && root.history.length>0:Rectangle{height:16px;}
+                if root.history-error!="":Text{text:root.history-error;wrap:word-wrap;font-size:13px;
+                    color:root.light ? #a83c2a : #d9a08f;}
+                if root.history-mode==0:VerticalLayout{spacing:0px;for h in root.history:Receipt{record:h;light:root.light;}}
+                if root.history-mode==0:Rectangle{height:16px;}
+                if root.history-mode==0:Text{text:"Светлая точка — хост ответил. Ниже каждого итога — имена сервисов, их пинг и причина отказа. На экране последние 50 проверок, аналитика и журнал считают 200.";
+                    wrap:word-wrap;font-size:12px;color:root.light ? #555555 : #a8a8a8;}
+                if root.history-mode==1 && root.incidents-stats!="":Text{text:root.incidents-stats;wrap:word-wrap;
+                    font-size:13px;color:root.light ? #333333 : #d0d0d0;}
+                if root.history-mode==1 && root.incidents-stats!="":Rectangle{height:12px;}
+                if root.history-mode==1 && root.incidents.length==0:Text{text:"Инцидентов по проверкам пока нет: все хосты отвечали, либо проверок ещё мало.";
+                    wrap:word-wrap;font-size:15px;color:root.light ? #333333 : #d0d0d0;}
+                if root.history-mode==1:VerticalLayout{spacing:0px;for incident in root.incidents:IncidentRow{record:incident;light:root.light;}}
+                if root.history-mode==1 && root.incidents.length>0:Rectangle{height:16px;}
+                if root.history-mode==1 && root.incidents.length>0:MenuRow{light:root.light;
+                    caption:"Скопировать журнал";pressed=>{root.copy-journal();}}
+                if root.history-mode==1:Rectangle{height:16px;}
+                if root.history-mode==1:Text{text:"Проверка, где не ответил ни один хост, записана как инцидент сети телефона, а не как падение всех ИИ. Фоновая проверка добавляет сюда переходы GLM, Groq и Cloudflare.";
+                    wrap:word-wrap;font-size:12px;color:root.light ? #555555 : #a8a8a8;}
+                Rectangle{height:16px;}
             }
         }
-        if root.show-info:ScrollView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
-            VerticalLayout{spacing:13px;
-                Rectangle{height:7px;}
-                Cap{text:"О ПРИЛОЖЕНИИ   /   "+root.app-version;}
-                Text{text:"Что показывает Orbit";font-size:24px;color:#ebeee4;font-weight:680;wrap:word-wrap;}
-                Text{text:root.updated;wrap:word-wrap;font-size:13px;color:#c2c9bd;}
-                Text{text:root.summary;wrap:word-wrap;font-size:12px;color:#aeb8a9;}
-                Hairline{}
-                Cap{text:"ОБНОВЛЕНИЯ";}
-                Text{text:root.update-status;wrap:word-wrap;font-size:13px;color:#c2c9bd;}
-                Action{height:44px;active:root.update-enabled&&!root.updating;caption:root.updating?"Подождите…":root.update-label;pressed=>{root.check-update();}}
-                Action{height:44px;caption:"Назад";pressed=>{root.show-info=false;}}
+
+        if root.show-info:ScrollView{vertical-stretch:1;min-height:0px;horizontal-scrollbar-policy:always-off;vertical-scrollbar-policy:always-off;
+            VerticalLayout{spacing:0px;
+                Rectangle{height:24px;}
+                Cap{light:root.light;text:"СВЕДЕНИЯ";height:16px;}
+                Text{text:"Версия "+root.app-version;height:60px;font-size:44px;font-weight:300;
+                    letter-spacing:-1px;color:root.light ? #111111 : #f5f5f5;vertical-alignment:center;}
+                Text{text:root.updated;wrap:word-wrap;font-size:15px;
+                    color:root.light ? #333333 : #d0d0d0;}
+                Rectangle{height:12px;}
+                Text{text:root.summary;wrap:word-wrap;font-size:13px;
+                    color:root.light ? #555555 : #a8a8a8;}
+                Rectangle{height:24px;}
+                Cap{light:root.light;text:"ОБНОВЛЕНИЯ";height:16px;}
+                Rectangle{height:4px;}
+                MenuRow{light:root.light;active:root.update-enabled && !root.updating;
+                    busy:root.updating && root.show-info;
+                    caption:root.updating?"Обновление…":root.update-label;
+                    value:"v"+root.app-version;
+                    pressed=>{root.check-update();}}
+                Rectangle{height:8px;}
+                Text{text:root.update-status;wrap:word-wrap;font-size:13px;
+                    color:root.light ? #555555 : #a8a8a8;}
+                Rectangle{height:24px;}
+                Cap{light:root.light;text:"НАСТРОЙКИ";height:16px;}
+                Rectangle{height:4px;}
+                ToggleRow{light:root.light;caption:"Светлая тема";
+                    subtitle:"Бумажная подложка вместо ночного неба";
+                    on:root.light;toggled=>{root.toggle-theme();}}
+                ToggleRow{light:root.light;caption:"Автопроверка при открытии";
+                    subtitle:"Проверять хосты сразу при запуске";
+                    on:root.autocheck;toggled=>{root.toggle-autocheck();}}
+                ToggleRow{light:root.light;caption:"Фоновая проверка";
+                    subtitle:"Раз в час · уведомления о переходах";
+                    on:root.monitor;toggled=>{root.toggle-monitor();}}
+                Rectangle{height:8px;}
+                Text{text:"Фоновая проверка раз в час смотрит GLM, Groq и Cloudflare: переходы одной проверки приходят одним уведомлением, ночью 23:00–08:00 — тишина и утренняя сводка. Если не ответил ни один хост, это записывается как сеть телефона, а не падение всех ИИ. В 09:00 напомнит о сбросе лимита Cloudflare. MIUI может задерживать фон — тогда проверка пройдёт позже.";
+                    wrap:word-wrap;font-size:13px;color:root.light ? #444444 : #c4c4c4;}
+                Rectangle{height:8px;}
+                MenuRow{light:root.light;caption:"Скопировать сводку";
+                    pressed=>{root.copy-summary();}}
+                Rectangle{height:24px;}
+                Cap{light:root.light;text:"ЛИМИТЫ";height:16px;}
+                Rectangle{height:8px;}
+                Text{text:root.limits;wrap:word-wrap;font-size:13px;
+                    color:root.light ? #444444 : #c4c4c4;}
+                Rectangle{height:16px;}
+                Cap{light:root.light;text:"ДИАГНОСТИКА";height:16px;}
+                Rectangle{height:8px;}
+                Text{text:root.diag;wrap:word-wrap;font-size:13px;
+                    color:root.light ? #444444 : #c4c4c4;}
+                Rectangle{height:16px;}
+                Pill{primary:true;light:root.light;caption:"Назад";
+                    pressed=>{root.show-info=false;}}
+                Rectangle{height:24px;}
+                Cap{light:root.light;text:"КАК РАБОТАЕТ ОБНОВЛЕНИЕ";height:16px;}
+                Rectangle{height:8px;}
+                Text{text:"Кнопка выше проверяет канал обновлений. Если версия новее, повторное нажатие скачает её и передаст системному установщику Android — ставить вручную из файлов не нужно.";
+                    wrap:word-wrap;font-size:13px;color:root.light ? #444444 : #c4c4c4;}
+                Rectangle{height:24px;}
+                Text{text:"Проверка TCP показывает доступность хоста и причину отказа, а не работу модели. Ключей моделей в приложении нет.";
+                    wrap:word-wrap;font-size:12px;color:root.light ? #555555 : #a8a8a8;}
+                Rectangle{height:16px;}
             }
         }
     }
