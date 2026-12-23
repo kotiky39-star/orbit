@@ -41,9 +41,13 @@ public final class InstallResultTest {
               "quiet hours 23-08");
         check(MonitorLogic.allDown(0, 3) && !MonitorLogic.allDown(1, 3)
               && !MonitorLogic.allDown(0, 0), "all-down is phone network");
-        check(MonitorLogic.resetDue(9, "22.12.2026", "23.12.2026")
-              && !MonitorLogic.resetDue(9, "23.12.2026", "23.12.2026")
-              && !MonitorLogic.resetDue(10, "", "23.12.2026"), "cloudflare reset once a day");
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Los_Angeles"));
+        long reset = java.time.Instant.parse("2026-12-23T00:00:00Z").toEpochMilli();
+        check(MonitorLogic.dueResetDay(reset - 1, "22.12.2026") == null, "before 09:00 UTC+9");
+        check("23.12.2026".equals(MonitorLogic.dueResetDay(reset, "22.12.2026")), "at reset");
+        check("23.12.2026".equals(MonitorLogic.dueResetDay(reset + 2 * 3600000, "")), "late alarm");
+        check(MonitorLogic.dueResetDay(reset + 2 * 3600000, "23.12.2026") == null, "no repeat");
+        check("23.12.2026 09:00".equals(MonitorLogic.journalTime(reset)), "incident in UTC+9 time");
         check("a\nb".equals(MonitorLogic.joinTransitions(
               java.util.Arrays.asList("a", "b"))), "grouped notification text");
         check(MonitorLogic.stale(1000, 1000 + 4L * 3600 * 1000)

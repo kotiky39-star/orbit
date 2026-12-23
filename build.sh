@@ -39,7 +39,7 @@ command -v zip >/dev/null || fail "zip is not on PATH"
 
 echo "== rust: arm64 =="
 cargo build --locked --release --lib --target aarch64-linux-android
-# v1 собираем только под arm64 (телефон Максима), чтобы не удваивать
+# Существующую подпись приложения сохраняет владелец релиза.
 # время компиляции Slint. FULL=1 добавляет armv7 для старых телефонов.
 if [ "${FULL:-0}" = "1" ]; then
   echo "== rust: armv7 =="

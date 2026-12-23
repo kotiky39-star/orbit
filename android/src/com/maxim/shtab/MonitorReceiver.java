@@ -91,16 +91,15 @@ public final class MonitorReceiver extends BroadcastReceiver {
 
         java.util.List<String> transitions = new java.util.ArrayList<String>();
         if (MonitorLogic.allDown(ok, HOSTS.length)) {
-            // Ни один хост не ответил: похоже, сеть телефона (глушилки),
-            // а не легли все ИИ. Состояния сервисов не трогаем.
+            // Локальное отсутствие ответов не устанавливает причину.
             if (!prefs.getBoolean("all_down", false)) {
                 prefs.edit().putBoolean("all_down", true).apply();
-                transitions.add("Ни один ИИ не отвечает с телефона — похоже, нет сети или глушилки");
+                transitions.add("С устройства нет ответа ни от одного проверенного хоста. Причина неизвестна.");
             }
         } else {
             if (prefs.getBoolean("all_down", false)) {
                 prefs.edit().putBoolean("all_down", false).apply();
-                transitions.add("Сеть телефона снова отвечает");
+                transitions.add("Проверяемые хосты снова отвечают с устройства");
             }
             for (int i = 0; i < HOSTS.length; i++) {
                 String key = "up_" + HOSTS[i][0];
@@ -120,12 +119,12 @@ public final class MonitorReceiver extends BroadcastReceiver {
             }
         }
 
-        // Сброс лимита Cloudflare в 09:00 по Чите — одно напоминание в день,
+        // Один информационный маркер нового дня UTC; персональные квоты не проверяются.
         // только если фоновая проверка включена (этот код иначе не запустится).
-        String today = new SimpleDateFormat("dd.MM.yyyy", Locale.US).format(new Date());
-        if (MonitorLogic.resetDue(hour, prefs.getString("reset_day", ""), today)) {
+        String today = MonitorLogic.dueResetDay(System.currentTimeMillis(), prefs.getString("reset_day", ""));
+        if (today != null) {
             prefs.edit().putString("reset_day", today).apply();
-            transitions.add("Лимит Cloudflare сбросился в 09:00: снова 10 000 нейронов на день");
+            transitions.add("Начался новый день UTC. Остатки личных квот не проверяются.");
         }
 
         if (!transitions.isEmpty() && quiet) {
@@ -148,7 +147,7 @@ public final class MonitorReceiver extends BroadcastReceiver {
     }
 
     private static void logIncident(SharedPreferences prefs, String name, boolean up) {
-        String when = new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US).format(new Date());
+        String when = MonitorLogic.journalTime(System.currentTimeMillis());
         String log = prefs.getString("incident_log", "");
         if (log == null) log = "";
         StringBuilder out = new StringBuilder();

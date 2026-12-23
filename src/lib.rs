@@ -15,25 +15,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 slint::include_modules!();
 
-/// Живой снимок от Скифа в Drive Максима (anyone/reader), включён по умолчанию;
-/// при сборке можно переопределить ORBIT_STATUS_URL.
-const DEFAULT_STATUS_URL: &str =
-    "https://drive.usercontent.google.com/download?id=1fuL1L-t2-COaoDdEnNlpciHvT3VTawHW&export=download&confirm=t";
-const STATUS_URL: Option<&str> = match option_env!("ORBIT_STATUS_URL") {
-    Some(u) => Some(u),
-    None => Some(DEFAULT_STATUS_URL),
-};
-const SNAPSHOT_DATE: &str = "23.12.2026";
+// A release owner may opt in to a public, credential-free HTTPS data feed.
+const STATUS_URL: Option<&str> = option_env!("ORBIT_STATUS_URL");
+const UNKNOWN: i32 = 4;
 const VERSION_CODE: i64 = include!(concat!(env!("OUT_DIR"), "/orbit_version_code.rs"));
 const VERSION_NAME: &str = env!("CARGO_PKG_VERSION");
-const UPDATE_MANIFEST_URL: Option<&str> = match option_env!("ORBIT_MANIFEST_URL") {
-    Some(u) => Some(u),
-    None => Some("https://drive.usercontent.google.com/download?id=1GUMl6Zyo5IwUDhkYTyNnkro0SVxTPM5z&export=download&confirm=t"),
-};
-const UPDATE_APK_URL: Option<&str> = match option_env!("ORBIT_APK_URL") {
-    Some(u) => Some(u),
-    None => Some("https://drive.usercontent.google.com/download?id=1xn91xSE3QqANfTGJO1a2-8aVJE4RYVym&export=download&confirm=t"),
-};
+// The data-only status feed is independent of permission to fetch executable updates.
+// Never infer release trust from it or from an example manifest in this repository.
+const UPDATE_MANIFEST_URL: Option<&str> = option_env!("ORBIT_MANIFEST_URL");
+const UPDATE_APK_URL: Option<&str> = option_env!("ORBIT_APK_URL");
 
 // ---------------------------------------------------------------- data
 #[derive(Clone)]
@@ -45,151 +35,48 @@ struct Entry {
     detail: String,
     limit: String,
     host: Option<&'static str>,
-    state: i32, // 0 ok, 1 warn, 2 bad, 3 off
+    state: i32, // 0 ok, 1 warn, 2 bad, 3 off, 4 unknown
     ping: String,
     ping_state: i32, // 0 unknown, 1 ok, 2 fail
     ping_ms: Option<u128>,
 }
 
 fn initial_entries() -> Vec<Entry> {
-    let mk = |id, name, model: &str, status: &str, detail: &str, limit: &str, host, state| Entry {
-        id,
-        name,
-        model: model.into(),
-        status: status.into(),
-        detail: detail.into(),
-        limit: limit.into(),
-        host,
-        state,
-        ping: match host {
-            Some(h) => format!("TCP: ещё не проверяли · {h}"),
-            None => "пинг: —".into(),
-        },
+    // A public directory, not a record of anyone's accounts, models or incidents.
+    [
+        ("workspace", "Мой сервис", None),
+        ("glm", "GLM · Zhipu", Some("open.bigmodel.cn")),
+        ("groq", "Groq", Some("api.groq.com")),
+        ("cloudflare", "Cloudflare Workers AI", Some("api.cloudflare.com")),
+        ("sambanova", "SambaNova", Some("api.sambanova.ai")),
+        ("gigachat", "GigaChat", Some("api.giga.chat")),
+        ("openrouter", "OpenRouter", Some("openrouter.ai")),
+        ("cohere", "Cohere", Some("api.cohere.com")),
+        ("nvidia", "NVIDIA", Some("integrate.api.nvidia.com")),
+        ("deepseek", "DeepSeek", None),
+        ("custom", "Другой сервис", None),
+    ].into_iter().map(|(id, name, host)| Entry {
+        id, name, host,
+        model: if host.is_some() { "Публичный хост" } else { "Карточка каталога" }.into(),
+        status: "Нет снимка".into(),
+        detail: "Статус сервиса не подтверждён источником.".into(),
+        limit: "Нет данных о лимите.".into(),
+        state: UNKNOWN,
+        ping: host.map_or_else(|| "TCP не настроен".into(), |h| format!("TCP: ещё не проверяли · {h}")),
         ping_state: 0,
         ping_ms: None,
-    };
-    vec![
-        mk(
-            "skif",
-            "Скиф",
-            "Muse Spark",
-            "работает",
-            "основной агент; вторые модели ниже зовёт он сам",
-            "лимиты — по твоему тарифу Muse",
-            None,
-            0,
-        ),
-        mk(
-            "glm",
-            "GLM · Zhipu",
-            "glm-4.5-flash",
-            "работает",
-            "бесплатная вторая; glm-4.7-flash бывает перегружена (429)",
-            "бесплатный тариф Zhipu; остаток API не отдаёт",
-            Some("open.bigmodel.cn"),
-            0,
-        ),
-        mk(
-            "groq",
-            "Groq",
-            "openai/gpt-oss-120b",
-            "работает",
-            "самая быстрая из вторых, отвечает примерно за секунду",
-            "бесплатный тариф Groq; остаток API не отдаёт",
-            Some("api.groq.com"),
-            0,
-        ),
-        mk(
-            "cloudflare",
-            "Cloudflare Workers AI",
-            "@cf/meta/llama-3.1-8b-instruct",
-            "работает",
-            "запасная вторая модель на Workers AI",
-            "10 000 нейронов/день бесплатно; сброс ежедневно в 09:00 по Чите (00:00 UTC); остаток без ключа не виден",
-            Some("api.cloudflare.com"),
-            0,
-        ),
-        mk(
-            "sambanova",
-            "SambaNova",
-            "модели по списку API",
-            "ждёт карту",
-            "ключ валиден, но инференс отвечает 402 — карту не привязываем",
-            "без способа оплаты не обслуживает",
-            Some("api.sambanova.ai"),
-            1,
-        ),
-        mk(
-            "gigachat",
-            "GigaChat",
-            "GigaChat API",
-            "недоступен с VM",
-            "ключ сохранён; серверы Сбера не отвечают Скифу, похоже на геоблок",
-            "бесплатный пакет для физлиц",
-            Some("api.giga.chat"),
-            2,
-        ),
-        mk(
-            "openrouter",
-            "OpenRouter",
-            "—",
-            "не пустил из РФ",
-            "сайт из РФ не открылся, ключ не вводил",
-            "—",
-            Some("openrouter.ai"),
-            2,
-        ),
-        mk(
-            "cohere",
-            "Cohere",
-            "—",
-            "нет регистрации",
-            "анкета dashboard не отправлялась из РФ, ключ не вводил",
-            "—",
-            Some("api.cohere.com"),
-            2,
-        ),
-        mk(
-            "nvidia",
-            "NVIDIA NIM",
-            "—",
-            "отложена",
-            "нужна привязка номера телефона — ты отложил",
-            "—",
-            Some("integrate.api.nvidia.com"),
-            3,
-        ),
-        mk(
-            "deepseek",
-            "DeepSeek",
-            "DeepSeek Flash",
-            "не подключаем",
-            "ты решил не подключать: хотел совместить со Скифом, а не вторую модель",
-            "—",
-            None,
-            3,
-        ),
-        mk(
-            "codex",
-            "Codex",
-            "через ChatGPT",
-            "не подключаем",
-            "ты решил пока не подключать",
-            "—",
-            None,
-            3,
-        ),
-    ]
+    }).collect()
 }
 
 fn summary_line(entries: &[Entry]) -> String {
     let count = |s: i32| entries.iter().filter(|e| e.state == s).count();
     format!(
-        "работают {} · нюансы {} · недоступны {} · выключены {}",
+        "работают {} · нюансы {} · недоступны {} · выключены {} · нет данных {}",
         count(0),
         count(1),
         count(2),
-        count(3)
+        count(3),
+        count(UNKNOWN)
     )
 }
 
@@ -208,8 +95,8 @@ fn data_dir() -> io::Result<PathBuf> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(".shtab")))
 }
-/// Время по Чите (UTC+9), как у Максима дома.
-fn now_chita() -> String {
+/// Fixed UTC+9 for backwards-compatible journal timestamps.
+fn journal_time_utc9() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -267,7 +154,7 @@ fn ping_once(host: &str) -> (String, bool, Option<u128>) {
         Ok(it) => it.collect(),
         Err(e) => {
             return (
-                format!("✗ DNS не ответил ({}) · {host} — похоже, нет сети или глушилки", e.kind()),
+                format!("✗ DNS не ответил ({}) · {host}", e.kind()),
                 false,
                 None,
             )
@@ -290,13 +177,13 @@ fn ping_once(host: &str) -> (String, bool, Option<u128>) {
             Err(e) => {
                 last_err = match e.kind() {
                     io::ErrorKind::TimedOut => {
-                        "таймаут — сеть слабая, либо хост режется VPN/геоблоком".into()
+                        "таймаут — от хоста не поступил ответ вовремя".into()
                     }
                     io::ErrorKind::ConnectionRefused => {
                         "соединение отклонено — хост или фильтр на пути отказал".into()
                     }
                     io::ErrorKind::NetworkUnreachable | io::ErrorKind::HostUnreachable => {
-                        "сеть недоступна — нет интернета на телефоне".into()
+                        "сеть недоступна — нет маршрута до хоста".into()
                     }
                     k => format!("нет соединения ({k})"),
                 };
@@ -427,7 +314,7 @@ fn check_hosts_with(hosts: Hosts, tx: &Sender<Msg>, max_wait: Duration, probe: P
         });
     }
 }
-/// Статусы от Скифа из JSON (когда STATUS_URL будет вшит).
+/// Validate the complete owner-configured snapshot; never accept a partial replacement.
 fn parse_feed(bytes: &[u8]) -> Option<serde_json::Value> {
     if bytes.len() > channel::MAX_JSON as usize {
         return None;
@@ -443,7 +330,7 @@ fn parse_feed(bytes: &[u8]) -> Option<serde_json::Value> {
             || !i["status"]
                 .as_str()
                 .is_some_and(|t| !t.is_empty() && t.chars().count() <= 64)
-            || !i["state"].as_i64().is_some_and(|n| (0..=3).contains(&n))
+            || !i["state"].as_i64().is_some_and(|n| (0..=i64::from(UNKNOWN)).contains(&n))
             || !i["detail"]
                 .as_str()
                 .is_some_and(|t| t.chars().count() <= 512)
@@ -473,12 +360,12 @@ fn fetch_statuses(tx: &Sender<Msg>) {
         parse_feed(&bytes)
     };
     let Some(value) = read() else {
-        let _=tx.send(Msg::Updated("Живой снимок из Drive не загрузился — показан встроенный снимок от 23.12.2026. TCP проверяется отдельно.".into()));
+        let _=tx.send(Msg::Updated("Новый снимок не загружен. Карточки сохраняют последние показанные данные. TCP проверяется отдельно.".into()));
         return;
     };
     if let Some(updated) = value["updated"].as_str() {
         let _ = tx.send(Msg::Updated(format!(
-            "Живой снимок от Скифа (Google Drive), обновлён: {updated}. Проверка TCP показывает доступность хоста, но не состояние модели."
+            "Снимок источника: {updated}. Доступность хоста проверяется отдельно."
         )));
     }
     if let Some(items) = value["items"].as_array() {
@@ -497,10 +384,7 @@ fn fetch_statuses(tx: &Sender<Msg>) {
 }
 
 fn configured_channel() -> Option<(url::Url, url::Url)> {
-    Some((
-        channel::endpoint(UPDATE_MANIFEST_URL?).ok()?,
-        channel::endpoint(UPDATE_APK_URL?).ok()?,
-    ))
+    channel::owner_endpoints(UPDATE_MANIFEST_URL, UPDATE_APK_URL)
 }
 
 fn check_update() -> Result<Msg, String> {
@@ -519,6 +403,10 @@ fn check_update() -> Result<Msg, String> {
 
 fn download_update(release: channel::Release) -> Result<Msg, String> {
     let result = (|| -> Result<PathBuf, Box<dyn std::error::Error>> {
+        let (_, expected) = configured_channel().ok_or("канал обновлений не настроен")?;
+        if expected != release.url {
+            return Err("APK не из настроенного канала".into());
+        }
         let dir = data_dir()?;
         std::fs::create_dir_all(&dir)?;
         let tmp = dir.join("orbit-update.part");
@@ -797,7 +685,7 @@ fn chart_for(name: &str, history: &[(String, String)]) -> (String, String) {
     );
     (commands, label)
 }
-/// "23.12.2026 08:19" (Чита) -> минуты, для длительностей инцидентов.
+/// "23.12.2026 08:19" (UTC+9) -> минуты, для длительностей инцидентов.
 fn parse_when(when: &str) -> Option<i64> {
     let (date, time) = when.split_once(' ')?;
     let mut d = date.split('.');
@@ -859,11 +747,12 @@ fn incidents(
             } else if let Some((_, count)) = net_start.as_mut() {
                 *count += 1;
             }
-        } else if let Some((start, count)) = net_start.take() {
+        } else if measurements(summary).is_some_and(|(hits, _, _)| hits > 0) {
+            let Some((start, count)) = net_start.take() else { continue };
             out.push(Incident {
-                title: "Сеть на телефоне".into(),
+                title: "Без ответов с устройства".into(),
                 detail: format!(
-                    "ни один хост не ответил ({count} проверк{}) · с {start} · снова ответили {when} · похоже, нет сети или глушилки, а не легли все ИИ",
+                    "ни один хост не ответил ({count} проверк{}) · с {start} · снова ответили {when} · причина неизвестна",
                     if count == 1 { "а" } else { "и" }
                 ),
                 ongoing: false,
@@ -872,21 +761,21 @@ fn incidents(
                     (Some(a), Some(b)) if b > a => Some(b - a),
                     _ => None,
                 },
-                cause: "сеть телефона".into(),
+                cause: String::new(),
             });
         }
     }
     if let Some((start, count)) = net_start {
         out.push(Incident {
-            title: "Сеть на телефоне".into(),
+            title: "Без ответов с устройства".into(),
             detail: format!(
-                "ни один хост не ответил ({count} проверк{}) · с {start} · по последней проверке связь не вернулась · похоже, нет сети или глушилки",
+                "ни один хост не ответил ({count} проверк{}) · с {start} · в последней проверке ответов не было; причина неизвестна",
                 if count == 1 { "а" } else { "и" }
             ),
             ongoing: true,
             start_min: parse_when(start).unwrap_or(i64::MAX),
             duration_min: None,
-            cause: "сеть телефона".into(),
+            cause: String::new(),
         });
     }
     // Инциденты сервисов по переходам отвечал -> не отвечал -> отвечал.
@@ -1067,7 +956,7 @@ fn incidents_stats_line(list: &[Incident], history_len: usize) -> String {
 fn copy_journal_text(list: &[Incident], history_len: usize) -> String {
     let mut out = format!(
         "Orbit · журнал инцидентов · {}\n{}\n",
-        now_chita(),
+        journal_time_utc9(),
         incidents_stats_line(list, history_len)
     );
     for incident in list.iter().take(20) {
@@ -1106,7 +995,7 @@ struct HeatCellData {
     level: i32, // 0 нет данных, 1 плохо, 2 средне, 3 хорошо
     label: String,
 }
-/// Тепловая карта надёжности по часам (Чита): доля ответивших хостов
+/// Тепловая карта надёжности по часам (UTC+9): доля ответивших хостов
 /// в проверках этого часа. Пустой час — не ноль, а «проверок не было».
 fn heatmap(history: &[(String, String)]) -> (Vec<HeatCellData>, String) {
     let mut hits = [0i32; 24];
@@ -1157,7 +1046,7 @@ fn heatmap(history: &[(String, String)]) -> (Vec<HeatCellData>, String) {
     (
         cells,
         format!(
-            "Доля ответивших хостов по часу проверки (Чита), всего проверок: {total_checks}. Лучше всего в {:02}:00 ({}%, проверок {}), хуже всего в {:02}:00 ({}%, проверок {}). Пустая клетка — проверок в этот час не было, а не ноль надёжности.",
+            "Доля ответивших хостов по часу проверки (UTC+9), всего проверок: {total_checks}. Лучше всего в {:02}:00 ({}%, проверок {}), хуже всего в {:02}:00 ({}%, проверок {}). Пустая клетка — проверок в этот час не было, а не ноль надёжности.",
             best.0, best.1, checks[best.0], worst.0, worst.1, checks[worst.0]
         ),
     )
@@ -1229,7 +1118,7 @@ fn copy_history_text(
     let (_, heat_line) = heatmap(history);
     let mut out = format!(
         "Orbit · история проверок · {}\n{}\n{}\n{}\n\n",
-        now_chita(),
+        journal_time_utc9(),
         history_stats_line(entries, history),
         heat_line,
         network_stats_line(history)
@@ -1280,25 +1169,12 @@ fn cloudflare_reset_left() -> (u64, u64) {
 }
 fn cloudflare_reset_line() -> String {
     let (h, m) = cloudflare_reset_left();
-    format!("Cloudflare: сброс лимита в 09:00 по Чите, через {h} ч {m:02} мин")
+    format!("Новый день UTC через {h} ч {m:02} мин; это не подтверждение сброса личного лимита")
 }
-/// Текст лимита карточки. Остатки без ключей API не отдаёт, поэтому
-/// цифр остатка здесь нет и не выдумывается: только известный лимит,
-/// живой отсчёт сброса Cloudflare и текст из снимка Скифа, если он
-/// опубликовал свежий лимит в живом снимке.
-fn effective_limit(e: &Entry) -> String {
-    if e.id == "cloudflare" {
-        let (h, m) = cloudflare_reset_left();
-        format!("{} · сброс через {h} ч {m:02} мин", e.limit)
-    } else {
-        e.limit.clone()
-    }
-}
+/// A feed can supply an optional quota note. Orbit never queries private accounts.
+fn effective_limit(e: &Entry) -> String { e.limit.clone() }
 fn limits_line() -> String {
-    let (h, m) = cloudflare_reset_left();
-    format!(
-        "Остатки лимитов без ключей API не отдаёт, а ключи в приложение не кладём — цифр остатка Orbit не выдумывает.\nCloudflare: 10 000 нейронов/день, сброс в 09:00 по Чите, через {h} ч {m:02} мин; при включённой фоновой проверке Orbit напомнит о сбросе.\nGLM и Groq: бесплатные тарифы, остаток виден только с ключом у Скифа.\nЕсли Скиф опубликует свежий текст лимита в живом снимке, карточка покажет его после проверки."
-    )
+    "Личный остаток и тариф неизвестны. В карточке показывается только примечание из настроенного снимка.".into()
 }
 fn diag_line(monitor: bool) -> String {
     let code = platform_network_kind();
@@ -1319,7 +1195,7 @@ fn diag_line(monitor: bool) -> String {
 fn copy_summary_text(entries: &[Entry]) -> String {
     let mut out = format!(
         "Orbit {} · {}\n{}\n",
-        now_chita(),
+        journal_time_utc9(),
         recommendation(entries),
         summary_line(entries)
     );
@@ -1336,6 +1212,15 @@ fn copy_summary_text(entries: &[Entry]) -> String {
 
 // ---------------------------------------------------------------- ui glue
 fn recommendation(entries: &[Entry]) -> String {
+    if entries.iter().all(|e| e.state == UNKNOWN) {
+        let measured = entries.iter().filter(|e| e.ping_state != 0).count();
+        let replied = entries.iter().filter(|e| e.ping_state == 1).count();
+        return if measured == 0 {
+            "Оценок из источника пока нет. Можно проверить хосты с этого устройства.".into()
+        } else {
+            format!("Хосты ответили: {replied}/{measured}. Работу моделей и личные аккаунты не проверяли.")
+        };
+    }
     let free = ["glm", "groq", "cloudflare"];
     let measured: Vec<&Entry> = entries
         .iter()
@@ -1343,18 +1228,21 @@ fn recommendation(entries: &[Entry]) -> String {
         .collect();
     if let Some(best) = measured.iter().min_by_key(|e| e.ping_ms.unwrap_or(u128::MAX)) {
         return format!(
-            "Сейчас звать: {} · {} мс с твоего телефона",
+            "По снимку доступен: {} · хост ответил за {} мс",
             best.name,
             best.ping_ms.unwrap_or(0)
         );
     }
     let any_measured = entries.iter().any(|e| e.ping_state != 0);
+    if any_measured && entries.iter().any(|e| e.host.is_some() && e.ping_state == 0) {
+        return "Не все результаты получены. Вывод об остальных хостах пока делать рано.".into();
+    }
     let any_ok = entries.iter().any(|e| e.ping_state == 1);
     if any_measured && !any_ok {
-        return "Не ответил ни один хост: похоже, нет сети или глушилки, а не легли все ИИ".into();
+        return "Ни один проверенный хост не ответил с этого устройства. Причина неизвестна.".into();
     }
     if any_measured {
-        return "Рабочие бесплатные с телефона не ответили — смотри причины на карточках".into();
+        return "Проверка хостов завершена. Ответ хоста не гарантирует, что модель отвечает.".into();
     }
     for id in ["groq", "glm", "cloudflare"] {
         if let Some(e) = entries.iter().find(|e| e.id == id && e.state == 0) {
@@ -1364,16 +1252,26 @@ fn recommendation(entries: &[Entry]) -> String {
             );
         }
     }
-    "По снимку рабочие бесплатные недоступны — нажми «Проверить»".into()
+    "По снимку рекомендуемые сервисы недоступны или нет оценки. Можно проверить хосты.".into()
 }
 
 fn refresh_items(ui: &AppWindow, entries: &[Entry], history: &[(String, String)], settings: &Settings) {
     ui.set_diag(diag_line(settings.monitor).into());
     ui.set_limits(limits_line().into());
-    ui.set_recommendation(recommendation(entries).into());
+    let selected = usize::try_from(ui.get_single_index()).ok().and_then(|i| entries.get(i));
+    let recommendation_text = match selected {
+        Some(e) => match e.ping_state {
+            1 => format!("{}: хост ответил. Это не проверка работы модели.", e.name),
+            2 => format!("{}: хост не ответил с этого устройства. Причина не установлена.", e.name),
+            _ => format!("Проверяется только {}.", e.name),
+        },
+        None => recommendation(entries),
+    };
+    ui.set_recommendation(recommendation_text.into());
+    ui.set_service_count(entries.len() as i32);
     ui.set_host_count(entries.iter().filter(|e| e.host.is_some()).count() as i32);
-    ui.set_measured(entries.iter().filter(|e| e.ping_state != 0).count() as i32);
-    ui.set_reached(entries.iter().filter(|e| e.ping_state == 1).count() as i32);
+    ui.set_measured(selected.map_or_else(|| entries.iter().filter(|e| e.ping_state != 0).count() as i32, |e| i32::from(e.ping_state != 0)));
+    ui.set_reached(selected.map_or_else(|| entries.iter().filter(|e| e.ping_state == 1).count() as i32, |e| i32::from(e.ping_state == 1)));
     let only_working = ui.get_only_working();
     let items: Vec<AiItem> = entries
         .iter()
@@ -1549,7 +1447,11 @@ fn halftone_clouds(light: bool) -> Image {
     Image::from_rgba8(buf)
 }
 
-fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindow, Rc<Timer>) {
+type CheckFn = fn(Hosts, Sender<Msg>);
+fn make_ui(check: CheckFn, dir: io::Result<PathBuf>) -> (AppWindow, Rc<Timer>) {
+    make_ui_with_checks(check, single_check, dir)
+}
+fn make_ui_with_checks(check: CheckFn, check_one: CheckFn, dir: io::Result<PathBuf>) -> (AppWindow, Rc<Timer>) {
     let ui = AppWindow::new().expect("create window");
     ui.set_app_version(VERSION_NAME.into());
     ui.set_bg_dark(halftone_clouds(false));
@@ -1580,6 +1482,16 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
             platform_set_light(true);
         }
     }
+    {
+        let ui_weak = ui.as_weak();
+        let entries = entries.clone();
+        let history = history.clone();
+        ui.on_history_opened(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                refresh_history(&ui, &entries.borrow(), &history.borrow(), &platform_monitor_log());
+            }
+        });
+    }
     let offer = Rc::new(RefCell::new(None::<channel::Release>));
     // Путь уже скачанного APK: повторное нажатие ставит его без скачивания.
     let ready = Rc::new(RefCell::new(None::<String>));
@@ -1599,18 +1511,16 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
     let done = Rc::new(Cell::new(0usize));
     let check_network = Rc::new(Cell::new(0i32));
 
-    let monitor_log = Rc::new(platform_monitor_log());
     refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
-    refresh_history(&ui, &entries.borrow(), &history.borrow(), &monitor_log);
+    refresh_history(&ui, &entries.borrow(), &history.borrow(), &platform_monitor_log());
     ui.set_history_stats(
         history_stats_line(&entries.borrow(), &history.borrow()).into(),
     );
-    ui.set_updated(
-        format!(
-            "Снимок от {SNAPSHOT_DATE}; при проверке подтянется живой снимок от Скифа из Drive. Проверка TCP с телефона показывает доступность хоста и причину отказа, но не работу модели."
-        )
-        .into(),
-    );
+    ui.set_updated(if STATUS_URL.and_then(|s| channel::endpoint(s).ok()).is_some() {
+        "Каталог: оценок пока нет. «Проверить» запросит настроенный источник и отдельно проверит хосты."
+    } else {
+        "Каталог без снимка. Можно проверить хосты с этого устройства."
+    }.into());
 
     let dir_path: Option<PathBuf> = dir.as_ref().ok().cloned();
     // Опрос канала результатов в UI-потоке.
@@ -1628,7 +1538,6 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
         let offer = offer.clone();
         let ready = ready.clone();
         let settings = settings.clone();
-        let monitor_log = monitor_log.clone();
         poll.start(TimerMode::Repeated, Duration::from_millis(120), move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut finished = false;
@@ -1754,6 +1663,11 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                 ui.set_checking(false);
                 ui.set_progress(1.0);
                 *rx.borrow_mut() = None;
+                if total.get() <= 1 {
+                    // A single card is not a fresh sample of the three widget providers
+                    // or of the eight hosts in a history receipt.
+                    return;
+                }
                 let list = entries.borrow();
                 let reachable = list.iter().filter(|e| e.ping_state == 1).count();
                 let pinged = list.iter().filter(|e| e.host.is_some()).count();
@@ -1798,12 +1712,8 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                     .collect::<Vec<_>>()
                     .join(" · ");
                 drop(list);
-                if total.get() <= 1 {
-                    // Проверка одного сервиса в историю не пишется.
-                    return;
-                }
                 let mut hist = history.borrow_mut();
-                hist.insert(0, (now_chita(), summary));
+                hist.insert(0, (journal_time_utc9(), summary));
                 hist.truncate(history::MAX_ROWS);
                 if storage_ok {
                     match dir
@@ -1819,7 +1729,7 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                 drop(hist);
                 // Виджет показывает и ручную проверку, а не только фоновую.
                 platform_record_check(&widget_summary, widget_ok as i32, 3);
-                refresh_history(&ui, &entries.borrow(), &history.borrow(), &monitor_log);
+                refresh_history(&ui, &entries.borrow(), &history.borrow(), &platform_monitor_log());
                 ui.set_history_stats(
                     history_stats_line(&entries.borrow(), &history.borrow()).into(),
                 );
@@ -1864,8 +1774,8 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                 hosts
             };
             check_network.set(platform_network_kind());
+            ui.set_single_index(-1);
             refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
-            ui.set_single(false);
             ui.set_checking(true);
             ui.set_progress(0.0);
             total.set(hosts.len());
@@ -1963,10 +1873,9 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
         let ui_weak = ui.as_weak();
         let entries = entries.clone();
         let history = history.clone();
-        let monitor_log = monitor_log.clone();
         ui.on_copy_journal(move || {
             let Some(_ui) = ui_weak.upgrade() else { return };
-            let list = incidents(&entries.borrow(), &history.borrow(), &monitor_log);
+            let list = incidents(&entries.borrow(), &history.borrow(), &platform_monitor_log());
             platform_copy(&copy_journal_text(&list, history.borrow().len()));
         });
     }
@@ -1974,13 +1883,12 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
         let ui_weak = ui.as_weak();
         let entries = entries.clone();
         let history = history.clone();
-        let monitor_log = monitor_log.clone();
         ui.on_copy_history(move || {
             let Some(_ui) = ui_weak.upgrade() else { return };
             platform_copy(&copy_history_text(
                 &entries.borrow(),
                 &history.borrow(),
-                &monitor_log,
+                &platform_monitor_log(),
             ));
         });
     }
@@ -2013,8 +1921,8 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
                     None => return,
                 }
             };
+            ui.set_single_index(idx);
             refresh_items(&ui, &entries.borrow(), &history.borrow(), &settings.borrow());
-            ui.set_single(true);
             ui.set_checking(true);
             ui.set_progress(0.0);
             total.set(hosts.len());
@@ -2024,7 +1932,7 @@ fn make_ui(check: fn(Hosts, Sender<Msg>), dir: io::Result<PathBuf>) -> (AppWindo
             poll.restart();
             if std::thread::Builder::new()
                 .name("orbit-check-one".into())
-                .spawn(move || single_check(hosts, tx))
+                .spawn(move || check_one(hosts, tx))
                 .is_err()
             {
                 *rx.borrow_mut() = None;
@@ -2203,8 +2111,15 @@ fn platform_record_check(summary: &str, ok: i32, total: i32) {
         }
     });
 }
+#[cfg(all(test, not(target_os = "android")))]
+thread_local! {
+    static TEST_WIDGET_RECORDS: RefCell<Vec<(String, i32, i32)>> = const { RefCell::new(Vec::new()) };
+}
 #[cfg(not(target_os = "android"))]
-fn platform_record_check(_summary: &str, _ok: i32, _total: i32) {}
+fn platform_record_check(_summary: &str, _ok: i32, _total: i32) {
+    #[cfg(test)]
+    TEST_WIDGET_RECORDS.with(|rows| rows.borrow_mut().push((_summary.into(), _ok, _total)));
+}
 #[cfg(target_os = "android")]
 fn android_log(msg: &str) {
     use std::ffi::CString;
@@ -2269,6 +2184,12 @@ mod tests {
     fn exact_snapshot_and_invalid_feeds() {
         let snapshot = include_bytes!("../status-snapshot.json");
         assert!(parse_feed(snapshot).is_some());
+        if option_env!("ORBIT_STATUS_URL").is_none() {
+            assert!(STATUS_URL.is_none());
+            let (tx, rx) = channel();
+            fetch_statuses(&tx);
+            assert!(rx.try_recv().is_err());
+        }
         let mut doc: serde_json::Value = serde_json::from_slice(snapshot).unwrap();
         doc["items"][0]["id"] = doc["items"][1]["id"].clone();
         assert!(parse_feed(&serde_json::to_vec(&doc).unwrap()).is_none());
@@ -2304,6 +2225,16 @@ mod tests {
     }
 
     #[test]
+    fn unknown_legacy_row_cannot_close_a_no_reply_incident() {
+        let rows = vec![
+            ("23.12.2026 14:00".into(), "старая строка без результата".into()),
+            ("23.12.2026 13:00".into(), "снимок · хосты отвечают 0/8 · среднее время TCP —".into()),
+        ];
+        let list = incidents(&initial_entries(), &rows, "");
+        assert_eq!(list.len(), 1);
+        assert!(list[0].ongoing && list[0].cause.is_empty());
+    }
+    #[test]
     fn settings_round_trip() {
         let dir = std::env::temp_dir().join(format!("orbit-settings-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2322,7 +2253,7 @@ mod tests {
         ];
         assert_eq!(stats_for("GLM · Zhipu", &history), "в истории: отвечал 2/2 · средний пинг 50 мс");
         assert_eq!(stats_for("Groq", &history), "в истории: отвечал 1/2 · средний пинг 60 мс");
-        assert_eq!(stats_for("Скиф", &history), "");
+        assert_eq!(stats_for("Мой сервис", &history), "");
         let line = history_stats_line(&initial_entries(), &history);
         assert!(line.contains("GLM 2/2") && line.contains("Groq 1/2"), "{line}");
     }
@@ -2340,6 +2271,11 @@ mod tests {
     #[test]
     fn recommendation_follows_snapshot_state() {
         let mut entries = initial_entries();
+        assert!(entries.iter().all(|e| e.state == UNKNOWN));
+        assert!(recommendation(&entries).contains("Оценок из источника пока нет"));
+        for e in &mut entries {
+            if ["glm", "groq", "cloudflare"].contains(&e.id) { e.state = 0; }
+        }
         assert!(recommendation(&entries).contains("Groq"));
         for e in entries.iter_mut() {
             if e.id == "groq" { e.state = 2; }
@@ -2376,7 +2312,7 @@ mod tests {
         let list = incidents(&initial_entries(), &history, "");
         // Сеть в 11:00 — один инцидент, а не падения GLM и Groq;
         // Groq не отвечает с 10:00 и по последней проверке.
-        assert!(list.iter().any(|i| i.title == "Сеть на телефоне" && !i.ongoing));
+        assert!(list.iter().any(|i| i.title == "Без ответов с устройства" && !i.ongoing));
         let groq = list.iter().find(|i| i.title == "Groq").unwrap();
         assert!(groq.ongoing && groq.detail.contains("10:00"), "{}", groq.detail);
         assert!(!list.iter().any(|i| i.title == "GLM · Zhipu"));
@@ -2419,13 +2355,13 @@ mod tests {
     fn snapshot_limit_is_optional_and_validated() {
         let snapshot = include_bytes!("../status-snapshot.json");
         let mut doc: serde_json::Value = serde_json::from_slice(snapshot).unwrap();
-        doc["items"][1]["limit"] = serde_json::json!("остаток по снимку Скифа");
+        doc["items"][1]["limit"] = serde_json::json!("Пример примечания");
         assert!(parse_feed(&serde_json::to_vec(&doc).unwrap()).is_some());
         doc["items"][1]["limit"] = serde_json::json!("x".repeat(300));
         assert!(parse_feed(&serde_json::to_vec(&doc).unwrap()).is_none());
         let cloudflare = initial_entries().into_iter().find(|e| e.id == "cloudflare").unwrap();
-        assert!(effective_limit(&cloudflare).contains("сброс через"));
-        assert!(limits_line().contains("не выдумывает"));
+        assert_eq!(effective_limit(&cloudflare), "Нет данных о лимите.");
+        assert!(limits_line().contains("неизвестны"));
     }
     #[test]
     fn offline_ui_check_history_and_reopen() {
@@ -2462,18 +2398,28 @@ mod tests {
             }
             tx.send(Msg::Done).unwrap();
         }
-        let (ui, poll) = make_ui(local, Ok(dir.clone()));
+        fn single_fails(hosts: Hosts, tx: Sender<Msg>) {
+            assert_eq!(hosts.len(), 1);
+            tx.send(Msg::Ping { idx: hosts[0].0, text: "нет ответа".into(), ok: false, ms: None }).unwrap();
+            tx.send(Msg::Done).unwrap();
+        }
+        let (ui, poll) = make_ui_with_checks(local, single_fails, Ok(dir.clone()));
         assert_eq!(ui.get_items().row_count(), 11);
-        assert!(ui.get_recommendation().contains("Groq"));
+        assert!(ui.get_recommendation().contains("Оценок из источника пока нет"));
         ui.invoke_toggle_filter();
-        assert_eq!(ui.get_items().row_count(), 4);
+        assert_eq!(ui.get_items().row_count(), 0, "unknown is not a positive observation");
+        assert_eq!((ui.get_hero_value(), ui.get_hero_total()), (8, 11));
         ui.invoke_toggle_filter();
         assert_eq!(ui.get_items().row_count(), 11);
         assert_eq!(ui.get_history().row_count(), 0);
         assert!(!poll.running());
-        if UPDATE_MANIFEST_URL.is_none() {
+        // With no explicit owner endpoints, not even a manual tap starts an update.
+        if option_env!("ORBIT_MANIFEST_URL").is_none() || option_env!("ORBIT_APK_URL").is_none() {
+            assert!(configured_channel().is_none());
+            assert!(!ui.get_update_enabled());
             ui.invoke_check_update();
             assert!(!ui.get_updating());
+            assert!(check_update().is_err()); // exits before HTTP
         }
         ui.show().unwrap();
         window.set_size(slint::PhysicalSize::new(400, 800));
@@ -2519,6 +2465,26 @@ mod tests {
         assert_eq!(ui.get_reached(), 8);
         let receipt = ui.get_history().row_data(0).unwrap();
         assert_eq!((receipt.hits, receipt.probes), (8, 8));
+        ui.invoke_check_one(2);
+        assert!(ui.get_checking());
+        assert_eq!((ui.get_measured(), ui.get_hero_total()), (0, 1));
+        let start = Instant::now();
+        while ui.get_checking() && start.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(15));
+            platform::update_timers_and_animations();
+        }
+        assert!(!ui.get_checking());
+        assert_eq!((ui.get_measured(), ui.get_hero_value(), ui.get_hero_total()), (1, 0, 1));
+        assert!(ui.get_recommendation().contains("Groq: хост не ответил"));
+        assert_eq!(ui.get_history().row_count(), 1, "single check must not write a full receipt");
+        #[cfg(not(target_os = "android"))]
+        TEST_WIDGET_RECORDS.with(|rows| {
+            let rows = rows.borrow();
+            assert_eq!(rows.len(), 1, "a single card must not replace the full widget sample");
+            let (summary, ok, total) = &rows[0];
+            assert_eq!((*ok, *total), (3, 3));
+            assert_eq!(summary.as_str(), "GLM ✓ · Groq ✓ · Cloudflare ✓");
+        });
         ui.set_tab(1);
         assert_eq!(ui.get_tab(), 1);
         ui.hide().unwrap();

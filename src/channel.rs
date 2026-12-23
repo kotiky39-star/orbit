@@ -24,6 +24,11 @@ pub fn endpoint(raw: &str) -> Result<Url, &'static str> {
     Ok(url)
 }
 
+/// A partially configured build is deliberately equivalent to an unconfigured one.
+pub fn owner_endpoints(manifest: Option<&str>, apk: Option<&str>) -> Option<(Url, Url)> {
+    Some((endpoint(manifest?).ok()?, endpoint(apk?).ok()?))
+}
+
 pub fn release(json: &[u8], current: i64, pinned: &Url) -> Result<Option<Release>, &'static str> {
     let value: serde_json::Value = serde_json::from_slice(json).map_err(|_| "неверный JSON")?;
     let code = value["versionCode"]
@@ -80,6 +85,18 @@ mod tests {
     }
     fn doc(code: &str, url: &str) -> Vec<u8> {
         format!(r#"{{"versionCode":{code},"versionName":"1.2","apkUrl":"{url}"}}"#).into_bytes()
+    }
+    #[test]
+    fn release_channel_requires_two_explicit_valid_pins() {
+        let manifest = Some("https://owner.example/releases.json");
+        let apk = Some("https://owner.example/app.apk");
+        for (m, a) in [(None, None), (manifest, None), (None, apk),
+                       (Some(""), apk), (manifest, Some("http://owner.example/app.apk"))] {
+            assert!(owner_endpoints(m, a).is_none());
+        }
+        let (m, a) = owner_endpoints(manifest, apk).unwrap();
+        assert_eq!(Some(m.as_str()), manifest);
+        assert_eq!(Some(a.as_str()), apk);
     }
     #[test]
     fn exact_pin_only() {

@@ -79,7 +79,8 @@ component Chip inherits Rectangle {
     in property <length> font:13px;
     callback pressed();
     forward-focus: control;
-    height:32px;vertical-stretch:0;
+    height:48px;vertical-stretch:0;background:transparent;
+    Rectangle{y:8px;width:root.width;height:32px;
     border-radius:10px;
     background:root.selected
         ? (root.light ? #161616 : #f2f2f2)
@@ -103,6 +104,7 @@ component Chip inherits Rectangle {
                 : (root.light ? #333333 : #d8d8d8);
             vertical-alignment:center;overflow:elide;
             animate color {duration:200ms;easing:ease-out;}}
+    }
     }
     control:=Hit{enabled:root.active;
         label:root.label+(root.selected?", выбрано":"");
@@ -272,7 +274,7 @@ component Row inherits Rectangle {
             Text{text:root.data.name;color:root.light ? #161616 : #f2f2f2;font-weight:600;font-size:15px;overflow:elide;}
             Text{text:root.data.model;color:root.light ? #555555 : #a8a8a8;font-size:12px;overflow:elide;}
         }
-        Text{text:root.data.state==0?"работает":root.data.state==1?"нюансы":root.data.state==2?"недоступен":"выключен";
+        Text{text:root.data.state==0?"работает":root.data.state==1?"нюансы":root.data.state==2?"недоступен":root.data.state==3?"выключен":"нет данных";
             font-size:12px;color:root.light ? #444444 : #c4c4c4;vertical-alignment:center;}
         Text{width:12px;text:root.open?"−":"+";font-size:15px;
             color:root.light ? #777777 : #a8a8a8;horizontal-alignment:right;vertical-alignment:center;}
@@ -419,7 +421,11 @@ export component AppWindow inherits Window {
     in property <int> measured;
     in property <int> reached;
     in property <string> recommendation;
-    in property <bool> single;
+    in property <int> service-count;
+    in property <int> single-index:-1;
+    private property <bool> single:root.single-index>=0;
+    out property <int> hero-value:root.checking || root.single || root.measured>0 ? root.reached : root.host-count;
+    out property <int> hero-total:root.single ? 1 : root.checking ? root.host-count : root.measured>0 ? root.measured : root.service-count;
     in property <string> diag;
     in property <string> history-stats;
     in property <[IncidentItem]> incidents;
@@ -441,20 +447,17 @@ export component AppWindow inherits Window {
     in-out property <int> tab:0;
     in-out property <int> history-mode:0;
     private property <bool> compact:root.height<560px;
-    private property <bool> wave:false;
-    private property <bool> breathe:false;
-    private property <bool> pulse:false;
+    private property <bool> wave:root.checking;
+    private property <bool> breathe:root.checking && !root.show-info;
+    private property <bool> pulse:root.checking;
     private property <bool> shown:false;
     callback check-all();callback check-update();callback check-one(int);callback toggle-filter();
     callback toggle-theme();callback toggle-autocheck();callback toggle-monitor();callback copy-summary();
-    callback copy-journal();callback copy-history();
+    callback copy-journal();callback copy-history();callback history-opened();
+    changed tab => { if root.tab==1 {root.history-opened();} }
     callback toggle-row(int);toggle-row(i)=>{root.opened-index=root.opened-index==i?-1:i;}
 
-    // Одна когерентная волна фона: ±2px и яркость 97–100%, период 16s.
-    Timer{interval:8000ms;running:true;triggered=>{root.wave=!root.wave;}}
-    // Дыхание героя 7s и мерцание точек статусов.
-    Timer{interval:3500ms;running:true;triggered=>{root.breathe=!root.breathe;}}
-    Timer{interval:1600ms;running:true;triggered=>{root.pulse=!root.pulse;}}
+    // Decorative layers settle when idle; progress animates only during an action.
     Timer{interval:60ms;running:!root.shown;triggered=>{root.shown=true;}}
 
     Image{
@@ -463,8 +466,8 @@ export component AppWindow inherits Window {
         source:root.light ? root.bg-light : root.bg-dark;
         image-fit:cover;
         opacity:root.wave ? 1 : 0.97;
-        animate x {duration:8000ms;easing:ease-in-out;}
-        animate opacity {duration:8000ms;easing:ease-in-out;}
+        animate x {duration:280ms;easing:ease-in-out;}
+        animate opacity {duration:280ms;easing:ease-in-out;}
     }
     // Scrim-подложка: текст поверх облаков всегда читаем.
     Rectangle{x:0;y:0;width:root.width;height:root.height;
@@ -502,14 +505,14 @@ export component AppWindow inherits Window {
             VerticalLayout{
                 x:0;y:root.breathe ? -4px : 0px;width:100%;height:parent.height;
                 spacing:0px;
-                animate y {duration:3500ms;easing:ease-in-out;}
+                animate y {duration:220ms;easing:ease-in-out;}
                 Rectangle{height:root.compact?8px:24px;}
                 Cap{light:root.light;height:16px;
                     text:root.tab==1 ? "НА УСТРОЙСТВЕ" : "СЕТЕВОЙ ОБЗОР";}
                 if root.tab==0:HorizontalLayout{height:root.compact?56px:88px;spacing:8px;alignment:start;
-                    Text{width:root.compact?40px:64px;text:root.measured>0?root.reached:root.host-count;font-size:root.compact?48px:82px;font-weight:300;
+                    Text{width:root.compact?40px:64px;text:root.hero-value;font-size:root.compact?48px:82px;font-weight:300;
                         letter-spacing:-3px;color:root.light ? #111111 : #f5f5f5;vertical-alignment:center;}
-                    Text{width:root.compact?64px:96px;text:"/ "+(root.measured>0?root.measured:root.items.length);font-size:root.compact?22px:34px;font-weight:300;
+                    Text{width:root.compact?64px:96px;text:"/ "+root.hero-total;font-size:root.compact?22px:34px;font-weight:300;
                         color:root.light ? #555555 : #a8a8a8;vertical-alignment:center;}
                 }
                 if root.tab==1:Text{text:"История";height:root.compact?48px:60px;
@@ -522,8 +525,8 @@ export component AppWindow inherits Window {
                     text:root.tab==1
                         ? "Проверки, пинг и причины отказов."
                         : root.checking ? ("Проверено "+root.measured+" из "+(root.single?1:root.host-count))
-                        : root.single && root.measured>0 ? (root.reached>0?"Сервис отвечает":"Сервис не ответил")
-                        : root.measured>0 && root.reached==0 ? ("Ответили 0 из "+root.measured+" · похоже, нет сети")
+                        : root.single && root.measured>0 ? (root.reached>0?"Хост ответил":"Хост не ответил")
+                        : root.measured>0 && root.reached==0 ? ("Ответили 0 из "+root.measured+" с устройства")
                         : root.measured>0 && root.measured<root.host-count
                             ? ("Проверено "+root.measured+" из "+root.host-count+" · ответили "+root.reached)
                         : root.measured>0 ? ("Ответили "+root.reached+" из "+root.measured)
@@ -564,7 +567,7 @@ export component AppWindow inherits Window {
                 Chip{light:root.light;
                     font:root.width<350px?12px:13px;
                     selected:root.only-working;
-                    caption:root.width<380px?"Рабочие":"Только рабочие";
+                    caption:"По снимку";label:"Фильтр: работающие по оценке автора снимка";
                     pressed=>{root.toggle-filter();}}}
             if root.tab==1:Cap{light:root.light;text:"200 В АНАЛИТИКЕ";font-size:9px;
                 vertical-alignment:center;horizontal-alignment:right;}
@@ -573,11 +576,15 @@ export component AppWindow inherits Window {
 
         if !root.show-info && root.tab==0:ScrollView{vertical-stretch:1;min-height:0px;horizontal-scrollbar-policy:always-off;vertical-scrollbar-policy:always-off;
             VerticalLayout{spacing:0px;
-                for card[i] in root.items:Row{
-                    data:card;open:root.opened-index==i;light:root.light;
+                if root.only-working && root.items.length==0: Text {
+                    text:"В снимке нет сервисов с положительной оценкой. Нажмите «По снимку» ещё раз, чтобы увидеть весь каталог.";
+                    font-size:14px; wrap:word-wrap; color:root.light ? #333333 : #d0d0d0;
+                }
+                for card in root.items:Row{
+                    data:card;open:root.opened-index==card.idx;light:root.light;
                     pulse:root.pulse;checking:root.checking;
-                    wave-active:root.checking && card.host!="" && card.ping-state==0;
-                    toggle=>{root.toggle-row(i);}check-one=>{root.check-one(card.idx);}}
+                    wave-active:root.checking && (!root.single || card.idx==root.single-index) && card.host!="" && card.ping-state==0;
+                    toggle=>{root.toggle-row(card.idx);}check-one=>{root.check-one(card.idx);}}
                 Rectangle{height:16px;}
                 Text{text:root.updated;wrap:word-wrap;font-size:12px;
                     color:root.light ? #555555 : #a8a8a8;}
@@ -650,7 +657,7 @@ export component AppWindow inherits Window {
                 if root.history-mode==1 && root.incidents.length>0:MenuRow{light:root.light;
                     caption:"Скопировать журнал";pressed=>{root.copy-journal();}}
                 if root.history-mode==1:Rectangle{height:16px;}
-                if root.history-mode==1:Text{text:"Проверка, где не ответил ни один хост, записана как инцидент сети телефона, а не как падение всех ИИ. Фоновая проверка добавляет сюда переходы GLM, Groq и Cloudflare.";
+                if root.history-mode==1:Text{text:"Если не ответил ни один хост, причина неизвестна: это не доказательство сбоя телефона или всех сервисов. Фоновая проверка добавляет сюда переходы GLM, Groq и Cloudflare.";
                     wrap:word-wrap;font-size:12px;color:root.light ? #555555 : #a8a8a8;}
                 Rectangle{height:16px;}
             }
@@ -691,7 +698,7 @@ export component AppWindow inherits Window {
                     subtitle:"Раз в час · уведомления о переходах";
                     on:root.monitor;toggled=>{root.toggle-monitor();}}
                 Rectangle{height:8px;}
-                Text{text:"Фоновая проверка раз в час смотрит GLM, Groq и Cloudflare: переходы одной проверки приходят одним уведомлением, ночью 23:00–08:00 — тишина и утренняя сводка. Если не ответил ни один хост, это записывается как сеть телефона, а не падение всех ИИ. В 09:00 напомнит о сбросе лимита Cloudflare. MIUI может задерживать фон — тогда проверка пройдёт позже.";
+                Text{text:"Фоновая проверка раз в час смотрит GLM, Groq и Cloudflare: переходы одной проверки приходят одним уведомлением, ночью 23:00–08:00 — тишина и утренняя сводка. Если не ответил ни один хост, фиксируется отсутствие ответов с устройства, без предположений о причине. Может напомнить о начале нового дня UTC; личные квоты не проверяются. MIUI может задерживать фон — тогда проверка пройдёт позже.";
                     wrap:word-wrap;font-size:13px;color:root.light ? #444444 : #c4c4c4;}
                 Rectangle{height:8px;}
                 MenuRow{light:root.light;caption:"Скопировать сводку";

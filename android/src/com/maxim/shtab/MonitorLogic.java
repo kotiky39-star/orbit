@@ -12,17 +12,29 @@ final class MonitorLogic {
     }
 
     /**
-     * Ни один хост не ответил — это инцидент сети телефона (глушилки,
-     * нет интернета), а не падение всех ИИ: состояния сервисов и журнал
-     * по ним не трогаем, иначе восстановление даст ложные инциденты.
+     * Отсутствие ответов с устройства не указывает причину и не доказывает
+     * изменение состояния каждого сервиса.
      */
     static boolean allDown(int ok, int total) {
         return total > 0 && ok == 0;
     }
 
-    /** Сброс лимита Cloudflare в 09:00 по Чите: напомнить один раз в день. */
-    static boolean resetDue(int hour, String lastDay, String today) {
-        return hour == 9 && today != null && !today.equals(lastDay);
+    /** The day marker is 00:00 UTC (09:00 UTC+9), independent of the handset zone.
+     * An inexact Android alarm can run later than 09:59. Preserve the old day
+     * stamp format so an upgrade does not duplicate today's reminder. */
+    static String dueResetDay(long nowMs, String lastDay) {
+        java.time.ZonedDateTime utc9 = java.time.Instant.ofEpochMilli(nowMs)
+                .atZone(java.time.ZoneOffset.ofHours(9));
+        if (utc9.getHour() < 9) return null;
+        String today = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy", java.util.Locale.ROOT)
+                .format(utc9);
+        return today.equals(lastDay) ? null : today;
+    }
+
+    /** Manual and background history share UTC+9; quiet hours stay local. */
+    static String journalTime(long nowMs) {
+        return java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", java.util.Locale.ROOT)
+                .withZone(java.time.ZoneOffset.ofHours(9)).format(java.time.Instant.ofEpochMilli(nowMs));
     }
 
     /** Все переходы одной проверки — одним уведомлением, а не штормом. */

@@ -9,10 +9,13 @@ use slint::{
     },
     Model,
 };
-struct Headless(Rc<MinimalSoftwareWindow>);
+struct Headless(Rc<MinimalSoftwareWindow>, Rc<Cell<u32>>);
 impl platform::Platform for Headless {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
         Ok(self.0.clone())
+    }
+    fn set_clipboard_text(&self, _text: &str, _clipboard: platform::Clipboard) {
+        self.1.set(self.1.get() + 1);
     }
 }
 fn settle() {
@@ -56,7 +59,8 @@ fn tap(w: &MinimalSoftwareWindow, x: f32, y: f32) {
 #[test]
 fn actual_dashboard_details_history_and_info_render() {
     let w = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    platform::set_platform(Box::new(Headless(w.clone()))).unwrap();
+    let clipboard_writes = Rc::new(Cell::new(0));
+    platform::set_platform(Box::new(Headless(w.clone(), clipboard_writes.clone()))).unwrap();
     let (u, _poll) = make_ui(
         live_check,
         Ok(std::env::temp_dir().join(format!("orbit-ui-nonexistent-{}", std::process::id()))),
@@ -119,7 +123,7 @@ fn actual_dashboard_details_history_and_info_render() {
     u.set_heat_b(heat(8));
     u.set_heat_c(heat(16));
     u.set_heat_line(
-        "Доля ответивших хостов по часу проверки (Чита), всего проверок: 12. Лучше всего в 09:00 (100%, проверок 3), хуже всего в 21:00 (25%, проверок 2). Пустая клетка — проверок в этот час не было.".into(),
+        "Доля ответивших хостов по часу проверки (UTC+9), всего проверок: 12. Лучше всего в 09:00 (100%, проверок 3), хуже всего в 21:00 (25%, проверок 2). Пустая клетка — проверок в этот час не было.".into(),
     );
     u.set_network_stats(
         "Сравнение сетей по истории (тип сети записывается с версии 1.7.0):\nWi-Fi: проверок 5 · отвечали 96% · средний пинг 64 мс\nмобильная: проверок 4 · отвечали 41% · средний пинг 210 мс\nVPN поверх мобильной: проверок 3 · отвечали 88% · средний пинг 140 мс".into(),
@@ -140,8 +144,8 @@ fn actual_dashboard_details_history_and_info_render() {
             ongoing: true, h: 92,
         },
         IncidentItem {
-            title: "Сеть на телефоне".into(),
-            detail: "ни один хост не ответил (1 проверка) · с 23.12.2026 11:00 · снова ответили 23.12.2026 12:00 · похоже, нет сети или глушилки, а не легли все ИИ".into(),
+            title: "Без ответов с устройства".into(),
+            detail: "ни один хост не ответил (1 проверка) · с 23.12.2026 11:00 · снова ответили 23.12.2026 12:00 · причина неизвестна".into(),
             ongoing: false, h: 108,
         },
     ]))));
@@ -161,6 +165,36 @@ fn actual_dashboard_details_history_and_info_render() {
     assert!(u.get_show_info());
     assert!(!u.get_checking());
     let info = draw(&w, &u, "04-info", 400, 800);
+    // A user can copy using an explicit action, not by holding a plain label.
+    // 400x800: (80,145) is inside the version heading in this real layout.
+    {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let explicit = Rc::new(Cell::new(0));
+        for n in 0..3 {
+            let count = explicit.clone();
+            let called = move || count.set(count.get() + 1);
+            match n {
+                0 => u.on_copy_summary(called),
+                1 => u.on_copy_history(called),
+                _ => u.on_copy_journal(called),
+            }
+        }
+        let position = slint::LogicalPosition::new(80., 145.);
+        let button = PointerEventButton::Left;
+        w.dispatch_event(WindowEvent::PointerPressed {position, button});
+        settle();
+        settle();
+        let held = draw(&w, &u, "04e-static-label-held", 400, 800);
+        for y in 122..169 {
+            assert_eq!(held[y*400+24..y*400+280], info[y*400+24..y*400+280],
+                       "ordinary label changed appearance as if selected");
+        }
+        w.dispatch_event(WindowEvent::PointerReleased {position, button});
+        assert_eq!(clipboard_writes.get(), 0, "holding a label must not copy via Slint");
+        assert_eq!(explicit.get(), 0, "holding a label must not request app-level copy");
+        tap(&w, 110., 766.); // Explicit “Скопировать сводку” row (near bottom).
+        assert_eq!(explicit.get(), 1);
+    }
     u.set_updating(true);
     draw(&w, &u, "04d-updating", 400, 800);
     u.set_updating(false);
